@@ -1,0 +1,6 @@
+{
+  "name": "نظام إدارة الفوج الأول – المضرية",
+  "description": "تطبيق ويب مستقل وتقدمي (PWA) لإدارة الفوج الأول الكشفي في المضرية، يدعم الصلاحيات، الحضور، رمز QR، والعمل الكامل بدون إنترنت مع المزامنة التلقائية.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

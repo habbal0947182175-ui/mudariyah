@@ -1,0 +1,330 @@
+import { useRef, useState } from 'react';
+import { KeyRound, Loader2, LogOut, RotateCcw, Shield, Upload } from 'lucide-react';
+import { api } from '../lib/api.ts';
+import type { BootstrapPayload } from '../shared/types.ts';
+import { getPermissions, ROLE_LABELS, STAGE_LABELS } from '../shared/types.ts';
+import { EntityImage } from '../components/EntityImage.tsx';
+import { PhotoUploadButton } from '../components/PhotoUploadButton.tsx';
+import { MemberQRCode } from '../components/MemberQRCode.tsx';
+import { BrandLogo } from '../components/BrandLogo.tsx';
+
+interface ProfilePageProps {
+  data: BootstrapPayload;
+  isOnline: boolean;
+  onRefresh: () => Promise<void>;
+  onZoomImage: (src: string, title: string) => void;
+  onLogout: () => Promise<void>;
+  onToast: (msg: string, kind?: 'success' | 'error') => void;
+}
+
+export function ProfilePage({
+  data,
+  isOnline,
+  onRefresh,
+  onZoomImage,
+  onLogout,
+  onToast,
+}: ProfilePageProps) {
+  const user = data.user;
+  const perms = getPermissions(user.role, user.stage);
+  const troop = data.troops.find((t) => t.id === user.troopId);
+  const patrol = data.patrols.find((p) => p.id === user.patrolId);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [savingPwd, setSavingPwd] = useState(false);
+  const [savingLogo, setSavingLogo] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!isOnline) {
+      onToast('تحديث شعار الفوج يتطلب اتصالاً بالإنترنت.', 'error');
+      return;
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      onToast('يرجى اختيار صورة بصيغة PNG أو JPG أو WEBP.', 'error');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      onToast('حجم ملف الشعار يجب ألا يتجاوز 3 ميجابايت.', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      setSavingLogo(true);
+      try {
+        await api.uploadGroupLogo(dataUrl);
+        await onRefresh();
+        onToast('تم تحديث شعار الفوج الرسمي في التطبيق بنجاح.');
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'تعذر تحديث الشعار.', 'error');
+      } finally {
+        setSavingLogo(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleLogoReset = async () => {
+    if (!isOnline) return;
+    setSavingLogo(true);
+    try {
+      await api.resetGroupLogo();
+      await onRefresh();
+      onToast('تمت استعادة الشعار الافتراضي.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر إعادة الضبط.', 'error');
+    } finally {
+      setSavingLogo(false);
+    }
+  };
+
+  const myMeetingStats = data.meetingAttendance.filter((a) => a.memberId === user.id);
+  const myMeetingPresent = myMeetingStats.filter((a) => a.status === 'PRESENT').length;
+  const myActStats = data.activityAttendance.filter((a) => a.memberId === user.id);
+  const myActPresent = myActStats.filter((a) => a.status === 'PRESENT').length;
+
+  const handlePasswordChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOnline) {
+      onToast('تغيير كلمة المرور عملية حساسة وتتطلب اتصالاً بالإنترنت.', 'error');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      onToast('كلمتا المرور الجديدتان غير متطابقتين.', 'error');
+      return;
+    }
+    setSavingPwd(true);
+    try {
+      await api.changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      await onRefresh();
+      onToast('تم تغيير كلمة المرور بنجاح.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر تغيير كلمة المرور.', 'error');
+    } finally {
+      setSavingPwd(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-extrabold text-[#161B18]">ملفي الشخصي</h1>
+          <p className="text-xs text-[#707974] mt-1">
+            بطاقة العضوية، رمز QR الشخصي، وإدارة كلمة المرور.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onLogout}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-[#FCA5A5] bg-white text-[#B91C1C] text-xs font-semibold hover:bg-[#FEE2E2]/50 cursor-pointer shrink-0"
+        >
+          <LogOut className="w-4 h-4" />
+          <span>تسجيل الخروج</span>
+        </button>
+      </div>
+
+      {user.mustChangePassword && (
+        <div className="p-4 rounded-xl bg-[#FEF3C7] border border-[#F59E0B]/40 text-xs text-[#92400E] font-medium">
+          تنبيه أمني: يُنصح بتغيير كلمة المرور المؤقتة الخاصة بك الآن لضمان أمان حسابك.
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-7 space-y-6">
+          <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5 pb-6 border-b border-[#E2DFD7]">
+              <EntityImage
+                src={user.photoUrl}
+                alt={user.fullName}
+                fallbackLabel={user.fullName}
+                className="w-24 h-24 rounded-2xl border border-[#E2DFD7]"
+                onZoom={user.photoUrl ? () => onZoomImage(user.photoUrl!, user.fullName) : undefined}
+              />
+              <div className="space-y-1.5 min-w-0 flex-1">
+                <h2 className="font-display text-xl font-bold text-[#161B18]">{user.fullName}</h2>
+                <p className="text-xs text-[#515A55]">
+                  {ROLE_LABELS[user.role]} · {STAGE_LABELS[user.stage]}
+                </p>
+                <p className="text-xs text-[#707974] font-mono-num">
+                  رقم العضوية: {user.membershipNumber}
+                </p>
+                <div className="pt-2">
+                  <PhotoUploadButton
+                    targetType="MEMBER"
+                    targetId={user.id}
+                    isOnline={isOnline}
+                    label="تحديث الصورة الشخصية"
+                    onUploaded={async () => {
+                      await onRefresh();
+                      onToast('تم تحديث صورتك الشخصية بنجاح.');
+                    }}
+                    onError={(msg) => onToast(msg, 'error')}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <dl className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+              <div>
+                <dt className="text-xs text-[#707974]">الفرقة</dt>
+                <dd className="font-semibold text-[#161B18] mt-0.5">{troop?.name || 'قيادة الفوج'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[#707974]">الطليعة</dt>
+                <dd className="font-semibold text-[#161B18] mt-0.5">{patrol?.name || 'غير محدد'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[#707974]">نطاق الصلاحية</dt>
+                <dd className="font-semibold text-[#143D2B] mt-0.5 flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>{perms.scopeLabel}</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[#707974]">تاريخ الانتساب</dt>
+                <dd className="font-mono-num font-semibold text-[#161B18] mt-0.5">{user.joinDate}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[#707974]">حضور الاجتماعات</dt>
+                <dd className="font-mono-num font-semibold text-[#161B18] mt-0.5">
+                  {myMeetingPresent} / {myMeetingStats.length}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-[#707974]">حضور النشاطات</dt>
+                <dd className="font-mono-num font-semibold text-[#161B18] mt-0.5">
+                  {myActPresent} / {myActStats.length}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6">
+            <div className="flex items-center gap-2 pb-4 border-b border-[#E2DFD7]">
+              <KeyRound className="w-4 h-4 text-[#143D2B]" />
+              <h3 className="font-display text-base font-bold text-[#161B18]">تغيير كلمة المرور</h3>
+            </div>
+            <form onSubmit={handlePasswordChange} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#2A332E] mb-1.5">
+                  كلمة المرور الحالية
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-sm focus:bg-white focus:border-[#143D2B] focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-[#2A332E] mb-1.5">
+                    كلمة المرور الجديدة
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-sm focus:bg-white focus:border-[#143D2B] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#2A332E] mb-1.5">
+                    تأكيد كلمة المرور الجديدة
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-sm focus:bg-white focus:border-[#143D2B] focus:outline-none"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={savingPwd || !isOnline}
+                className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] rounded-lg bg-[#143D2B] text-white text-sm font-semibold hover:bg-[#1B4F38] disabled:opacity-50 cursor-pointer"
+              >
+                {savingPwd && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>حفظ كلمة المرور الجديدة</span>
+              </button>
+              {!isOnline && (
+                <p className="text-xs text-[#92400E]">تغيير كلمة المرور متاح عند الاتصال بالإنترنت فقط.</p>
+              )}
+            </form>
+          </section>
+        </div>
+
+        <div className="lg:col-span-5 space-y-6">
+          <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6">
+            <h3 className="font-display text-base font-bold text-[#161B18] mb-5 text-center">
+              بطاقة رمز QR الخاصة بك
+            </h3>
+            <MemberQRCode member={user} troopName={troop?.name} patrolName={patrol?.name} />
+          </section>
+
+          {perms.isOwner && (
+            <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-4">
+              <div>
+                <h3 className="font-display text-base font-bold text-[#161B18]">
+                  الشعار الرسمي للفوج (للمالك فقط)
+                </h3>
+                <p className="text-xs text-[#707974] mt-1 leading-relaxed">
+                  يمكنك رفع ملف الشعار الأصلي (PNG / JPG / WEBP) بدقة عالية ليظهر في صفحة الدخول والقائمة الجانبية وشاشة التحميل.
+                </p>
+              </div>
+              <div className="flex items-center gap-4">
+                <BrandLogo src={data.groupLogoUrl} className="w-20 h-20" />
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleLogoFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingLogo || !isOnline}
+                    onClick={() => logoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-lg bg-[#143D2B] text-white text-xs font-semibold hover:bg-[#1B4F38] disabled:opacity-50 cursor-pointer"
+                  >
+                    {savingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    <span>رفع الشعار الأصلي</span>
+                  </button>
+                  {data.groupLogoUrl && (
+                    <button
+                      type="button"
+                      disabled={savingLogo || !isOnline}
+                      onClick={handleLogoReset}
+                      className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-lg border border-[#E2DFD7] text-[#515A55] text-xs font-semibold hover:bg-[#EFEDE7] disabled:opacity-50 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>افتراضي</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

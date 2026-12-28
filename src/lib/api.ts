@@ -1,0 +1,257 @@
+import type {
+  Activity,
+  Announcement,
+  AuditLog,
+  BootstrapPayload,
+  Meeting,
+  Patrol,
+  PublicMember,
+  Role,
+  ScoutStage,
+  SyncAttendanceItem,
+  SyncAttendanceResultItem,
+  TransferRecord,
+  Troop,
+  TroopCategory,
+} from '../shared/types.ts';
+
+let inMemoryToken: string | null = null;
+
+export function setMemoryToken(token: string | null): void {
+  inMemoryToken = token;
+}
+
+export function getMemoryToken(): string | null {
+  return inMemoryToken;
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'modariya-web',
+    ...(options.headers as Record<string, string> | undefined),
+  };
+  if (options.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (inMemoryToken) {
+    headers.Authorization = `Bearer ${inMemoryToken}`;
+  }
+
+  const res = await fetch(path, {
+    ...options,
+    headers,
+    credentials: 'include',
+  });
+
+  let data: unknown = null;
+  const ct = res.headers.get('content-type') || '';
+  if (ct.includes('application/json')) {
+    data = await res.json();
+  }
+
+  if (!res.ok) {
+    const msg =
+      data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
+        ? (data as { error: string }).error
+        : 'تعذر إتمام الطلب، يرجى المحاولة لاحقاً.';
+    throw new ApiError(msg, res.status);
+  }
+
+  return data as T;
+}
+
+export const api = {
+  getSetupStatus: () =>
+    apiRequest<{ ownerClaimed: boolean; groupLogoUrl?: string | null }>('/api/auth/setup-status'),
+  setupOwner: (payload: {
+    membershipNumber: string;
+    fullName: string;
+    password: string;
+    phone?: string;
+    includeSampleData: boolean;
+    samplePassword?: string;
+  }) =>
+    apiRequest<{ token: string; user: PublicMember }>('/api/auth/setup-owner', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  login: (membershipNumber: string, password: string) =>
+    apiRequest<{ token: string; user: PublicMember }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ membershipNumber, password }),
+    }),
+  logout: () => apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  me: () => apiRequest<{ user: PublicMember }>('/api/auth/me'),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    apiRequest<{ ok: boolean; user: PublicMember }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  bootstrap: () => apiRequest<BootstrapPayload>('/api/bootstrap'),
+  uploadPhoto: (payload: {
+    targetType: 'MEMBER' | 'TROOP' | 'PATROL' | 'ACTIVITY';
+    targetId: string;
+    dataUrl: string;
+  }) =>
+    apiRequest<{ photoUrl: string }>('/api/uploads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uploadGroupLogo: (dataUrl: string) =>
+    apiRequest<{ groupLogoUrl: string }>('/api/group/logo', {
+      method: 'POST',
+      body: JSON.stringify({ dataUrl }),
+    }),
+  resetGroupLogo: () =>
+    apiRequest<{ ok: boolean; groupLogoUrl: null }>('/api/group/logo', {
+      method: 'DELETE',
+    }),
+  createMember: (payload: {
+    membershipNumber: string;
+    fullName: string;
+    password: string;
+    role: Role;
+    troopId: string | null;
+    patrolId: string | null;
+    stage: ScoutStage;
+    phone?: string;
+    birthDate?: string;
+    joinDate?: string;
+    guardianName?: string;
+    guardianPhone?: string;
+    notes?: string;
+  }) =>
+    apiRequest<{ member: PublicMember }>('/api/members', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateMember: (id: string, payload: Partial<PublicMember>) =>
+    apiRequest<{ member: PublicMember }>(`/api/members/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  dismissMember: (id: string, reason: string) =>
+    apiRequest<{ ok: boolean; member: PublicMember }>(`/api/members/${encodeURIComponent(id)}/dismiss`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+  reinstateMember: (id: string) =>
+    apiRequest<{ ok: boolean; member: PublicMember }>(`/api/members/${encodeURIComponent(id)}/reinstate`, {
+      method: 'POST',
+    }),
+  resetMemberPassword: (id: string, newPassword: string) =>
+    apiRequest<{ ok: boolean }>(`/api/members/${encodeURIComponent(id)}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ newPassword }),
+    }),
+  deleteMember: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/members/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  createTroop: (payload: {
+    name: string;
+    stage: ScoutStage;
+    category?: TroopCategory;
+    leaderId?: string | null;
+    viceLeaderId?: string | null;
+    assistantLeaderId?: string | null;
+    trainerId?: string | null;
+    description?: string;
+    meetingDay?: string;
+  }) =>
+    apiRequest<{ troop: Troop }>('/api/troops', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateTroop: (id: string, payload: Partial<Troop>) =>
+    apiRequest<{ troop: Troop }>(`/api/troops/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  createPatrol: (payload: { troopId: string; name: string; motto?: string }) =>
+    apiRequest<{ patrol: Patrol }>('/api/patrols', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updatePatrol: (id: string, payload: Partial<Patrol>) =>
+    apiRequest<{ patrol: Patrol }>(`/api/patrols/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  createMeeting: (payload: {
+    title: string;
+    scope: 'GROUP' | 'TROOP' | 'PATROL';
+    troopId?: string | null;
+    patrolId?: string | null;
+    date: string;
+    startTime: string;
+    endTime?: string;
+    location?: string;
+    agenda?: string;
+    notes?: string;
+  }) =>
+    apiRequest<{ meeting: Meeting }>('/api/meetings', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteMeeting: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/meetings/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  createActivity: (payload: {
+    title: string;
+    category: Activity['category'];
+    scope: 'GROUP' | 'TROOP' | 'PATROL';
+    troopId?: string | null;
+    patrolId?: string | null;
+    date: string;
+    location?: string;
+    description?: string;
+  }) =>
+    apiRequest<{ activity: Activity }>('/api/activities', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  createAnnouncement: (payload: {
+    title: string;
+    body: string;
+    scope: 'GROUP' | 'TROOP' | 'PATROL';
+    troopId?: string | null;
+    patrolId?: string | null;
+    priority: Announcement['priority'];
+  }) =>
+    apiRequest<{ announcement: Announcement }>('/api/announcements', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAnnouncement: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/announcements/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  syncAttendance: (items: SyncAttendanceItem[]) =>
+    apiRequest<{ results: SyncAttendanceResultItem[]; syncedAt: string }>('/api/sync/attendance', {
+      method: 'POST',
+      body: JSON.stringify({ items }),
+    }),
+  createTransfer: (payload: {
+    memberId: string;
+    toStage: ScoutStage;
+    toTroopId: string | null;
+    toPatrolId: string | null;
+    reason: string;
+    effectiveDate: string;
+  }) =>
+    apiRequest<{ transfer: TransferRecord; member: PublicMember }>('/api/transfers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getAuditLogs: () => apiRequest<{ logs: AuditLog[] }>('/api/audit-logs'),
+};
