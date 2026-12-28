@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { KeyRound, Loader2, LogOut, RotateCcw, Shield, Upload } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type { BootstrapPayload } from '../shared/types.ts';
-import { getPermissions, ROLE_LABELS, STAGE_LABELS } from '../shared/types.ts';
+import { getMemberAssignments, getPermissions, ROLE_LABELS, STAGE_LABELS } from '../shared/types.ts';
 import { EntityImage } from '../components/EntityImage.tsx';
 import { PhotoUploadButton } from '../components/PhotoUploadButton.tsx';
 import { MemberQRCode } from '../components/MemberQRCode.tsx';
@@ -176,13 +176,29 @@ export function ProfilePage({
             </div>
 
             <dl className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              <div>
-                <dt className="text-xs text-[#707974]">الفرقة</dt>
-                <dd className="font-semibold text-[#161B18] mt-0.5">{troop?.name || 'قيادة الفوج'}</dd>
-              </div>
-              <div>
-                <dt className="text-xs text-[#707974]">الطليعة</dt>
-                <dd className="font-semibold text-[#161B18] mt-0.5">{patrol?.name || 'غير محدد'}</dd>
+              <div className="sm:col-span-2">
+                <dt className="text-xs text-[#707974]">الأدوار والعضويات في الفوج</dt>
+                <dd className="mt-1 space-y-1">
+                  {getMemberAssignments(user).length === 0 ? (
+                    <span className="font-semibold text-[#161B18]">
+                      {troop?.name || 'قيادة الفوج'}
+                      {patrol ? ` · ${patrol.name}` : ''}
+                    </span>
+                  ) : (
+                    getMemberAssignments(user).map((a, idx) => {
+                      const tName = data.troops.find((t) => t.id === a.troopId)?.name || a.troopId;
+                      const pName = a.patrolId ? data.patrols.find((p) => p.id === a.patrolId)?.name : null;
+                      return (
+                        <div key={`${a.troopId}-${a.patrolId || 'none'}-${a.role}-${idx}`} className="font-semibold text-[#161B18]">
+                          <span>{ROLE_LABELS[a.role]}</span>
+                          <span className="text-[#707974] font-normal"> · </span>
+                          <span className="text-[#143D2B]">{tName}</span>
+                          {pName ? <span className="text-[#515A55] font-normal"> · {pName}</span> : null}
+                        </div>
+                      );
+                    })
+                  )}
+                </dd>
               </div>
               <div>
                 <dt className="text-xs text-[#707974]">نطاق الصلاحية</dt>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AttendanceStatus, BootstrapPayload, RecordedVia } from '../shared/types.ts';
-import { getPermissions } from '../shared/types.ts';
+import { getPermissions, isMemberInPatrol, isMemberInTroop } from '../shared/types.ts';
 import { MemberQRCode } from '../components/MemberQRCode.tsx';
 import { QRScannerPanel } from '../components/QRScannerPanel.tsx';
 
@@ -42,11 +42,11 @@ export function QRPage({ data, isOnline, onRecord, onToast }: QRPageProps) {
       onToast(`لا يوجد عضو برقم (${membershipNumber}) ضمن صلاحياتك.`, 'error');
       return;
     }
-    if (activeEvent.scope === 'TROOP' && activeEvent.troopId && target.troopId !== activeEvent.troopId) {
+    if (activeEvent.scope === 'TROOP' && activeEvent.troopId && !isMemberInTroop(target, activeEvent.troopId)) {
       onToast(`${target.fullName} من خارج فرقة هذا الحدث.`, 'error');
       return;
     }
-    if (activeEvent.scope === 'PATROL' && activeEvent.patrolId && target.patrolId !== activeEvent.patrolId) {
+    if (activeEvent.scope === 'PATROL' && activeEvent.patrolId && !isMemberInPatrol(target, activeEvent.patrolId)) {
       onToast(`${target.fullName} من خارج طليعة هذا الحدث.`, 'error');
       return;
     }

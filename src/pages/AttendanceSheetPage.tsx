@@ -14,7 +14,7 @@ import type {
   BootstrapPayload,
   RecordedVia,
 } from '../shared/types.ts';
-import { getPermissions, ROLE_LABELS } from '../shared/types.ts';
+import { getPermissions, isMemberInPatrol, isMemberInTroop, ROLE_LABELS } from '../shared/types.ts';
 import { EntityImage } from '../components/EntityImage.tsx';
 import { QRScannerPanel } from '../components/QRScannerPanel.tsx';
 
@@ -73,11 +73,11 @@ export function AttendanceSheetPage({
     if (!activeEvent) return [];
     const q = query.trim().toLowerCase();
     return data.members.filter((m) => {
-      if (activeEvent.scope === 'TROOP' && activeEvent.troopId && m.troopId !== activeEvent.troopId) {
-        return false;
+      if (activeEvent.scope === 'TROOP' && activeEvent.troopId) {
+        if (!isMemberInTroop(m, activeEvent.troopId)) return false;
       }
-      if (activeEvent.scope === 'PATROL' && activeEvent.patrolId && m.patrolId !== activeEvent.patrolId) {
-        return false;
+      if (activeEvent.scope === 'PATROL' && activeEvent.patrolId) {
+        if (!isMemberInPatrol(m, activeEvent.patrolId)) return false;
       }
       if (q) {
         return (
@@ -147,11 +147,11 @@ export function AttendanceSheetPage({
       onToast(`لم يُعثر على عضو برقم العضوية (${membershipNumber}) ضمن نطاقك.`, 'error');
       return;
     }
-    if (activeEvent.scope === 'TROOP' && activeEvent.troopId && target.troopId !== activeEvent.troopId) {
+    if (activeEvent.scope === 'TROOP' && activeEvent.troopId && !isMemberInTroop(target, activeEvent.troopId)) {
       onToast(`${target.fullName} لا ينتمي إلى فرقة هذا الاجتماع.`, 'error');
       return;
     }
-    if (activeEvent.scope === 'PATROL' && activeEvent.patrolId && target.patrolId !== activeEvent.patrolId) {
+    if (activeEvent.scope === 'PATROL' && activeEvent.patrolId && !isMemberInPatrol(target, activeEvent.patrolId)) {
       onToast(`${target.fullName} لا ينتمي إلى طليعة هذا الاجتماع.`, 'error');
       return;
     }

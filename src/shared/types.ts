@@ -133,6 +133,19 @@ export const PRIORITY_LABELS: Record<AnnouncementPriority, string> = {
   URGENT: 'عاجل',
 };
 
+export const MUSIC_LEVEL_LABELS: Record<string, string> = {
+  first: 'مستوى أول',
+  second: 'مستوى ثاني',
+  beginners: 'مبتدئين',
+};
+
+export interface MemberAssignment {
+  troopId: string;
+  patrolId: string | null;
+  role: Role;
+  title?: string;
+}
+
 export interface PublicMember {
   id: string;
   membershipNumber: string;
@@ -147,6 +160,13 @@ export interface PublicMember {
   guardianName: string;
   guardianPhone: string;
   notes: string;
+  scoutRank?: string;
+  jobTitle?: string;
+  inMusicTeam?: boolean;
+  musicRole?: Role | null;
+  musicInstrument?: string;
+  musicLevel?: string;
+  memberships?: MemberAssignment[];
   photoUrl: string | null;
   mustChangePassword: boolean;
   active: boolean;
@@ -377,4 +397,79 @@ export function getPermissions(role: Role, stage?: ScoutStage): Permissions {
     canManageTransfers: isOwner || isAdmin || isGroupLeader || role === 'TROOP_LEADER',
     scopeLabel,
   };
+}
+
+export function getMemberAssignments(
+  member: Pick<
+    PublicMember,
+    'troopId' | 'patrolId' | 'role' | 'jobTitle' | 'memberships' | 'inMusicTeam' | 'musicRole' | 'musicInstrument'
+  >
+): MemberAssignment[] {
+  if (Array.isArray(member.memberships) && member.memberships.length > 0) {
+    return member.memberships;
+  }
+  const list: MemberAssignment[] = [];
+  if (member.troopId) {
+    list.push({
+      troopId: member.troopId,
+      patrolId: member.patrolId || null,
+      role: member.role,
+      title: member.jobTitle || undefined,
+    });
+  }
+  if (member.inMusicTeam && member.troopId !== 'troop-music') {
+    list.push({
+      troopId: 'troop-music',
+      patrolId: null,
+      role: member.musicRole || 'MEMBER',
+      title: member.musicInstrument || undefined,
+    });
+  }
+  return list;
+}
+
+export function isMemberInTroop(
+  member: Pick<PublicMember, 'troopId' | 'patrolId' | 'role' | 'jobTitle' | 'memberships' | 'inMusicTeam' | 'musicRole' | 'musicInstrument'>,
+  troopId: string
+): boolean {
+  if (member.troopId === troopId) return true;
+  if (troopId === 'troop-music' && member.inMusicTeam) return true;
+  return getMemberAssignments(member).some((a) => a.troopId === troopId);
+}
+
+export function isMemberInPatrol(
+  member: Pick<PublicMember, 'troopId' | 'patrolId' | 'role' | 'jobTitle' | 'memberships' | 'inMusicTeam' | 'musicRole' | 'musicInstrument'>,
+  patrolId: string
+): boolean {
+  if (member.patrolId === patrolId) return true;
+  return getMemberAssignments(member).some((a) => a.patrolId === patrolId);
+}
+
+export function getMemberRoleInTroop(
+  member: Pick<PublicMember, 'troopId' | 'patrolId' | 'role' | 'jobTitle' | 'memberships' | 'inMusicTeam' | 'musicRole' | 'musicInstrument'>,
+  troopId: string
+): Role | null {
+  const match = getMemberAssignments(member).find((a) => a.troopId === troopId);
+  if (match) return match.role;
+  if (member.troopId === troopId) return member.role;
+  if (troopId === 'troop-music' && member.inMusicTeam) return member.musicRole || 'MEMBER';
+  return null;
+}
+
+export function hasRoleInTroop(
+  member: Pick<PublicMember, 'troopId' | 'patrolId' | 'role' | 'jobTitle' | 'memberships' | 'inMusicTeam' | 'musicRole' | 'musicInstrument'>,
+  troopId: string,
+  roles: ReadonlySet<Role>
+): boolean {
+  const assignments = getMemberAssignments(member).filter((a) => a.troopId === troopId);
+  if (assignments.some((a) => roles.has(a.role))) return true;
+  return member.troopId === troopId && roles.has(member.role);
+}
+
+export function memberMatchesRole(
+  member: Pick<PublicMember, 'troopId' | 'patrolId' | 'role' | 'jobTitle' | 'memberships' | 'inMusicTeam' | 'musicRole' | 'musicInstrument'>,
+  role: Role
+): boolean {
+  if (member.role === role) return true;
+  return getMemberAssignments(member).some((a) => a.role === role);
 }

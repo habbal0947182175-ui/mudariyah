@@ -14,7 +14,11 @@ import type { BootstrapPayload, PublicMember, Role, ScoutStage } from '../shared
 import {
   ALL_ROLES,
   ALL_STAGES,
+  getMemberAssignments,
   getPermissions,
+  isMemberInPatrol,
+  isMemberInTroop,
+  memberMatchesRole,
   ROLE_LABELS,
   STAGE_LABELS,
 } from '../shared/types.ts';
@@ -75,9 +79,9 @@ export function MembersPage({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return sourceList.filter((m) => {
-      if (troopFilter !== 'ALL' && m.troopId !== troopFilter) return false;
-      if (patrolFilter !== 'ALL' && m.patrolId !== patrolFilter) return false;
-      if (roleFilter !== 'ALL' && m.role !== roleFilter) return false;
+      if (troopFilter !== 'ALL' && !isMemberInTroop(m, troopFilter)) return false;
+      if (patrolFilter !== 'ALL' && !isMemberInPatrol(m, patrolFilter)) return false;
+      if (roleFilter !== 'ALL' && !memberMatchesRole(m, roleFilter as Role)) return false;
       if (q) {
         return (
           m.fullName.toLowerCase().includes(q) ||
@@ -313,6 +317,10 @@ export function MembersPage({
             {filtered.map((m) => {
               const troopName = m.troopId ? troopMap.get(m.troopId)?.name : 'قيادة الفوج';
               const patrolName = m.patrolId ? patrolMap.get(m.patrolId)?.name : null;
+              const assignments = getMemberAssignments(m);
+              const secondaryAssignments = assignments.filter(
+                (a) => !(a.troopId === m.troopId && a.patrolId === m.patrolId && a.role === m.role)
+              );
               const canDismissThis =
                 viewTab === 'ACTIVE' &&
                 perms.canDismissMembers &&
@@ -358,6 +366,17 @@ export function MembersPage({
                           </>
                         ) : null}
                       </p>
+                      {secondaryAssignments.length > 0 && (
+                        <p className="text-[11px] text-[#7A5410] mt-0.5 truncate">
+                          {secondaryAssignments
+                            .map((a) => {
+                              const tName = troopMap.get(a.troopId)?.name || a.troopId;
+                              const pName = a.patrolId ? patrolMap.get(a.patrolId)?.name : null;
+                              return `${ROLE_LABELS[a.role]} في ${tName}${pName ? ` (${pName})` : ''}`;
+                            })
+                            .join(' · ')}
+                        </p>
+                      )}
                       {viewTab === 'DISMISSED' && m.dismissedReason && (
                         <p className="text-xs text-[#9A3412] mt-1 truncate">
                           سبب الفصل: {m.dismissedReason}

@@ -13,7 +13,7 @@ import {
 } from 'recharts';
 import { Download } from 'lucide-react';
 import type { BootstrapPayload } from '../shared/types.ts';
-import { ROLE_LABELS } from '../shared/types.ts';
+import { isMemberInTroop, ROLE_LABELS } from '../shared/types.ts';
 
 interface StatsPageProps {
   data: BootstrapPayload;
@@ -52,7 +52,7 @@ export function StatsPage({ data }: StatsPageProps) {
 
   const troopStats = useMemo(() => {
     return data.troops.map((t) => {
-      const mIds = new Set(data.members.filter((m) => m.troopId === t.id).map((m) => m.id));
+      const mIds = new Set(data.members.filter((m) => isMemberInTroop(m, t.id)).map((m) => m.id));
       const recs = allAttendance.filter((a) => mIds.has(a.memberId));
       const present = recs.filter((a) => a.status === 'PRESENT').length;
       const rate = recs.length > 0 ? Math.round((present / recs.length) * 100) : 0;

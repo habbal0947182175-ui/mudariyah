@@ -28,12 +28,11 @@ export function LoginPage({
   const [showPassword, setShowPassword] = useState(false);
 
   // First-run owner setup state
-  const [ownerNum, setOwnerNum] = useState('0001');
+  const [ownerNum, setOwnerNum] = useState('M-036');
   const [ownerName, setOwnerName] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
-  const [includeSampleData, setIncludeSampleData] = useState(true);
-  const [samplePassword, setSamplePassword] = useState('');
+  const [memberTempPassword, setMemberTempPassword] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -64,10 +63,6 @@ export function LoginPage({
       setError('تأسيس النظام يتطلب اتصالاً بالإنترنت.');
       return;
     }
-    if (includeSampleData && samplePassword.length < 6) {
-      setError('يرجى إدخال كلمة مرور مؤقتة للحسابات التجريبية (6 أحرف على الأقل) أو إلغاء تفعيل البيانات التجريبية.');
-      return;
-    }
     setSubmitting(true);
     try {
       const res = await api.setupOwner({
@@ -75,8 +70,8 @@ export function LoginPage({
         fullName: ownerName.trim(),
         password: ownerPassword,
         phone: ownerPhone.trim(),
-        includeSampleData,
-        samplePassword: includeSampleData ? samplePassword : undefined,
+        includeSampleData: true,
+        samplePassword: memberTempPassword,
       });
       setMemoryToken(res.token);
       await onAuthenticated(res.user);
@@ -195,36 +190,32 @@ export function LoginPage({
                   />
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] space-y-3">
-                  <label className="flex items-start gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={includeSampleData}
-                      onChange={(e) => setIncludeSampleData(e.target.checked)}
-                      className="mt-1 h-4 w-4 accent-[#143D2B] rounded"
-                    />
-                    <span className="text-xs leading-relaxed text-[#2A332E]">
-                      <strong className="block text-[#143D2B]">إضافة بيانات أولية لتجربة الفرق الـ 9 والفريق الموسيقي</strong>
-                      تُنشأ الفرق الكشفية التسع (الأشبال، الزهرات، الفتيان، الفتيات، المتقدم، المرشدات، الجوالة، الدليلات، الرواد) + الفريق الموسيقي المستقل، مع حسابات للقادة والأعضاء (بأرقام 1001..5002).
-                    </span>
+                <div>
+                  <label className="block text-xs font-semibold text-[#2A332E] mb-1.5">
+                    كلمة مرور مؤقتة لتفعيل حسابات الأعضاء الـ 83 (6 أحرف على الأقل)
                   </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={memberTempPassword}
+                    onChange={(e) => setMemberTempPassword(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-sm focus:bg-white focus:border-[#143D2B] focus:outline-none"
+                    placeholder="••••••••"
+                  />
+                  <p className="text-[11px] text-[#707974] mt-1 leading-relaxed">
+                    ملف التصدير لم يتضمن كلمات مرور. تُشفَّر هذه الكلمة بأمان وتُستخدم مؤقتاً لباقي الأعضاء مع إجبارهم على تغييرها عند أول دخول.
+                  </p>
+                </div>
 
-                  {includeSampleData && (
-                    <div>
-                      <label className="block text-xs font-semibold text-[#2A332E] mb-1.5">
-                        كلمة مرور مؤقتة لحسابات التجربة (تُشفّر على الخادم)
-                      </label>
-                      <input
-                        type="password"
-                        required={includeSampleData}
-                        minLength={6}
-                        value={samplePassword}
-                        onChange={(e) => setSamplePassword(e.target.value)}
-                        className="w-full min-h-[42px] px-3 rounded-lg border border-[#D4D0C6] bg-white text-sm focus:border-[#143D2B] focus:outline-none"
-                        placeholder="مثال: 6 أحرف أو أكثر لاختبار الصلاحيات"
-                      />
-                    </div>
-                  )}
+                <div className="p-3.5 rounded-xl bg-[#F6F5F1] border border-[#E2DFD7] text-xs text-[#515A55] leading-relaxed space-y-1">
+                  <p className="font-bold text-[#143D2B]">سيتم استيراد بياناتك الحقيقية مرتبة وجاهزة:</p>
+                  <p>
+                    <strong>83 عضواً</strong>، <strong>6 طلائع</strong> (النمر، الفهد، الشاهين، القرش، الاناكوندا، رهط الهيثم)، <strong>4 فرق نشطة + 5 فرق فارغة جاهزة</strong>، و<strong>28 عضواً</strong> في الفريق الموسيقي المستقل بآلاتهم ومستوياتهم، دون أي اجتماعات أو نشاطات تجريبية.
+                  </p>
+                  <p className="text-[11px] text-[#707974]">
+                    إذا أدخلت رقم عضوية موجود مسبقاً (مثل <span className="font-mono-num">M-036</span> أو <span className="font-mono-num">m-000006</span> أو <span className="font-mono-num">m-002</span>) فسيُرقّى حسابك مباشرة إلى مالك الفوج دون تكرار.
+                  </p>
                 </div>
 
                 {error && (

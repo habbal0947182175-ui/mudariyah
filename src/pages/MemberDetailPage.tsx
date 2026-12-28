@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { ArrowRight, KeyRound, Loader2, RotateCcw, Save, Trash2, UserMinus } from 'lucide-react';
+import { ArrowRight, KeyRound, Loader2, Plus, RotateCcw, Save, Trash2, UserMinus } from 'lucide-react';
 import { api } from '../lib/api.ts';
-import type { BootstrapPayload, Role, ScoutStage } from '../shared/types.ts';
+import type { BootstrapPayload, MemberAssignment, Role, ScoutStage } from '../shared/types.ts';
 import {
   ALL_ROLES,
   ALL_STAGES,
   ATTENDANCE_LABELS,
+  getMemberAssignments,
   getPermissions,
+  MUSIC_LEVEL_LABELS,
   ROLE_LABELS,
   STAGE_LABELS,
 } from '../shared/types.ts';
@@ -59,6 +61,12 @@ export function MemberDetailPage({
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  const [newAssignTroopId, setNewAssignTroopId] = useState<string>(data.troops[0]?.id || '');
+  const [newAssignPatrolId, setNewAssignPatrolId] = useState<string>('');
+  const [newAssignRole, setNewAssignRole] = useState<Role>('MEMBER');
+  const [newAssignTitle, setNewAssignTitle] = useState<string>('');
+  const [savingAssignments, setSavingAssignments] = useState(false);
 
   if (!member) {
     return (
@@ -200,6 +208,60 @@ export function MemberDetailPage({
     }
   };
 
+  const currentAssignments: MemberAssignment[] = getMemberAssignments(member);
+  const canManageMultiRoles = perms.isOwner || perms.isFullGroupManager;
+  const assignableTroops = perms.isOwner
+    ? data.troops
+    : data.troops.filter((t) => t.category !== 'MUSIC' && !t.isIndependent && t.stage !== 'MUSIC');
+
+  const handleAddAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOnline) {
+      onToast('إضافة دور أو عضوية جديدة يتطلب اتصالاً بالإنترنت.', 'error');
+      return;
+    }
+    if (!newAssignTroopId) return;
+    setSavingAssignments(true);
+    try {
+      const next: MemberAssignment[] = [
+        ...currentAssignments,
+        {
+          troopId: newAssignTroopId,
+          patrolId: newAssignPatrolId || null,
+          role: newAssignRole,
+          title: newAssignTitle.trim() || undefined,
+        },
+      ];
+      await api.updateMember(member.id, { memberships: next });
+      setNewAssignPatrolId('');
+      setNewAssignTitle('');
+      await onRefresh();
+      onToast('تمت إضافة الدور والعضوية للعضو بنجاح.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر إضافة الدور.', 'error');
+    } finally {
+      setSavingAssignments(false);
+    }
+  };
+
+  const handleRemoveAssignment = async (index: number) => {
+    if (!isOnline) {
+      onToast('تعديل الأدوار يتطلب اتصالاً بالإنترنت.', 'error');
+      return;
+    }
+    setSavingAssignments(true);
+    try {
+      const next = currentAssignments.filter((_, i) => i !== index);
+      await api.updateMember(member.id, { memberships: next });
+      await onRefresh();
+      onToast('تمت إزالة الدور من العضو.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر إزالة الدور.', 'error');
+    } finally {
+      setSavingAssignments(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <button
@@ -242,6 +304,23 @@ export function MemberDetailPage({
                 <p className="text-xs text-[#707974] font-mono-num">
                   رقم العضوية: {member.membershipNumber} · تاريخ الانتساب: {member.joinDate}
                 </p>
+                {(member.scoutRank || member.jobTitle) && (
+                  <p className="text-xs text-[#2A332E]">
+                    {member.scoutRank ? `الرتبة: ${member.scoutRank}` : ''}
+                    {member.scoutRank && member.jobTitle ? ' · ' : ''}
+                    {member.jobTitle ? `الصفة: ${member.jobTitle}` : ''}
+                  </p>
+                )}
+                {member.inMusicTeam && (
+                  <p className="text-xs text-[#7A5410] font-medium">
+                    عضو في الفريق الموسيقي المستقل
+                    {member.musicRole ? ` (${ROLE_LABELS[member.musicRole]})` : ''}
+                    {member.musicInstrument ? ` · الآلة: ${member.musicInstrument}` : ''}
+                    {member.musicLevel
+                      ? ` · ${MUSIC_LEVEL_LABELS[member.musicLevel] || member.musicLevel}`
+                      : ''}
+                  </p>
+                )}
                 {canUpload && (
                   <div className="pt-2">
                     <PhotoUploadButton
@@ -397,6 +476,118 @@ export function MemberDetailPage({
                   </dd>
                 </div>
               </dl>
+            )}
+          </section>
+
+          {/* Multi-Role Memberships */}
+          <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-4">
+            <div className="pb-3 border-b border-[#E2DFD7]">
+              <h2 className="font-display text-lg font-bold text-[#161B18]">
+                الأدوار والعضويات في الفوج ({currentAssignments.length})
+              </h2>
+              <p className="text-xs text-[#707974] mt-0.5">
+                يمكن للعضو الواحد أن يكون عضواً في فرقة وطليعة، وقائداً أو مساعد قائد أو مدرباً في فرقة أخرى بنفس الوقت.
+              </p>
+            </div>
+
+            {currentAssignments.length === 0 ? (
+              <p className="text-xs text-[#707974] py-2">لا توجد أدوار مسندة بعد.</p>
+            ) : (
+              <div className="divide-y divide-[#EFEDE7]">
+                {currentAssignments.map((a, idx) => {
+                  const tObj = data.troops.find((t) => t.id === a.troopId);
+                  const pObj = a.patrolId ? data.patrols.find((p) => p.id === a.patrolId) : null;
+                  const canRemoveThis =
+                    canManageMultiRoles &&
+                    (perms.isOwner || (tObj?.category !== 'MUSIC' && tObj?.stage !== 'MUSIC'));
+                  return (
+                    <div key={`${a.troopId}-${a.patrolId || 'none'}-${a.role}-${idx}`} className="py-2.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#161B18]">
+                          {ROLE_LABELS[a.role]}
+                          <span className="text-[#707974] font-normal"> · </span>
+                          <span className="text-[#143D2B]">{tObj?.name || a.troopId}</span>
+                          {pObj ? (
+                            <span className="text-[#515A55] font-normal"> · {pObj.name}</span>
+                          ) : null}
+                        </p>
+                        {a.title && <p className="text-xs text-[#707974] mt-0.5">{a.title}</p>}
+                      </div>
+                      {canRemoveThis && (
+                        <button
+                          type="button"
+                          disabled={savingAssignments || !isOnline}
+                          onClick={() => handleRemoveAssignment(idx)}
+                          className="text-xs text-[#B91C1C] hover:underline font-medium shrink-0 disabled:opacity-50 cursor-pointer"
+                        >
+                          إزالة
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {canManageMultiRoles && assignableTroops.length > 0 && (
+              <form onSubmit={handleAddAssignment} className="pt-4 border-t border-[#EFEDE7] space-y-3">
+                <p className="text-xs font-bold text-[#2A332E]">إضافة دور أو عضوية إضافية</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  <select
+                    value={newAssignTroopId}
+                    onChange={(e) => {
+                      setNewAssignTroopId(e.target.value);
+                      setNewAssignPatrolId('');
+                    }}
+                    className="min-h-[40px] px-2.5 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-xs"
+                  >
+                    {assignableTroops.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.category === 'MUSIC' ? `${t.name} (مستقل)` : t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={newAssignPatrolId}
+                    onChange={(e) => setNewAssignPatrolId(e.target.value)}
+                    className="min-h-[40px] px-2.5 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-xs"
+                  >
+                    <option value="">بدون طليعة</option>
+                    {data.patrols
+                      .filter((p) => p.troopId === newAssignTroopId)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                  </select>
+                  <select
+                    value={newAssignRole}
+                    onChange={(e) => setNewAssignRole(e.target.value as Role)}
+                    className="min-h-[40px] px-2.5 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-xs"
+                  >
+                    {ALL_ROLES.filter((r) => perms.isOwner || (r !== 'OWNER' && r !== 'ADMIN')).map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={newAssignTitle}
+                    onChange={(e) => setNewAssignTitle(e.target.value)}
+                    placeholder="وصف الدور (اختياري)"
+                    className="min-h-[40px] px-2.5 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingAssignments || !isOnline}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#143D2B] text-white text-xs font-semibold hover:bg-[#1B4F38] disabled:opacity-50 cursor-pointer"
+                >
+                  {savingAssignments ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                  <span>إضافة الدور</span>
+                </button>
+              </form>
             )}
           </section>
 

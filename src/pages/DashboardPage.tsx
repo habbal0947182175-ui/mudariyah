@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { BootstrapPayload } from '../shared/types.ts';
 import {
+  getMemberAssignments,
   getPermissions,
   PRIORITY_LABELS,
   ROLE_LABELS,
@@ -82,8 +83,15 @@ export function DashboardPage({
           <div>
             <p className="text-xs font-medium text-[#E8C87C] mb-1.5">
               {ROLE_LABELS[data.user.role]} · {perms.scopeLabel}
-              {userTroop ? ` · ${userTroop}` : ''}
-              {userPatrol ? ` · ${userPatrol}` : ''}
+              {getMemberAssignments(data.user).length > 1
+                ? ` · ${getMemberAssignments(data.user)
+                    .map((a) => {
+                      const t = troopMap.get(a.troopId)?.name || '';
+                      const p = a.patrolId ? patrolMap.get(a.patrolId)?.name : '';
+                      return p ? `${ROLE_LABELS[a.role]} (${p})` : `${ROLE_LABELS[a.role]} (${t})`;
+                    })
+                    .join(' · ')}`
+                : `${userTroop ? ` · ${userTroop}` : ''}${userPatrol ? ` · ${userPatrol}` : ''}`}
             </p>
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold leading-snug">
               أهلاً بك، {data.user.fullName}

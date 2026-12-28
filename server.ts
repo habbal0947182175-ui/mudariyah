@@ -215,7 +215,7 @@ const setupOwnerSchema = z.object({
   password: z.string().min(6).max(128),
   phone: z.string().trim().max(30).optional().default(''),
   includeSampleData: z.boolean().optional().default(true),
-  samplePassword: z.string().min(6).max(128).optional(),
+  samplePassword: z.string().min(6).max(128),
 });
 
 const loginSchema = z.object({
@@ -226,6 +226,13 @@ const loginSchema = z.object({
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(128),
   newPassword: z.string().min(6).max(128),
+});
+
+const assignmentSchema = z.object({
+  troopId: z.string().min(1).max(80),
+  patrolId: z.string().nullable().optional().default(null),
+  role: roleEnum.default('MEMBER'),
+  title: z.string().trim().max(80).optional(),
 });
 
 const createMemberSchema = z.object({
@@ -242,6 +249,7 @@ const createMemberSchema = z.object({
   guardianName: z.string().trim().max(80).optional().default(''),
   guardianPhone: z.string().trim().max(30).optional().default(''),
   notes: z.string().trim().max(500).optional().default(''),
+  memberships: z.array(assignmentSchema).max(15).optional(),
 });
 
 const updateMemberSchema = z.object({
@@ -256,6 +264,7 @@ const updateMemberSchema = z.object({
   guardianName: z.string().trim().max(80).optional(),
   guardianPhone: z.string().trim().max(30).optional(),
   notes: z.string().trim().max(500).optional(),
+  memberships: z.array(assignmentSchema).max(15).optional(),
 });
 
 // ========================
@@ -278,24 +287,17 @@ app.post('/api/auth/setup-owner', async (req, res) => {
   }
   const parsed = setupOwnerSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: 'يرجى التحقق من الحقول المدخلة (كلمة المرور 6 أحرف على الأقل).' });
-    return;
-  }
-  if (parsed.data.includeSampleData && (!parsed.data.samplePassword || parsed.data.samplePassword.length < 6)) {
-    res.status(400).json({ error: 'يرجى تحديد كلمة مرور مؤقتة للحسابات التجريبية (6 أحرف على الأقل).' });
+    res.status(400).json({ error: 'يرجى التحقق من الحقول المدخلة (كلمتا المرور 6 أحرف على الأقل).' });
     return;
   }
   try {
-    const owner = await seedInitialGroupData(
-      {
-        membershipNumber: parsed.data.membershipNumber,
-        fullName: parsed.data.fullName,
-        password: parsed.data.password,
-        phone: parsed.data.phone,
-      },
-      parsed.data.includeSampleData,
-      parsed.data.samplePassword
-    );
+    const owner = await seedInitialGroupData({
+      membershipNumber: parsed.data.membershipNumber,
+      fullName: parsed.data.fullName,
+      password: parsed.data.password,
+      phone: parsed.data.phone,
+      memberTempPassword: parsed.data.samplePassword,
+    });
     const { token, tokenHash, expiresAt } = generateSessionToken();
     db.sessions.push({ tokenHash, memberId: owner.id, createdAt: new Date().toISOString(), expiresAt });
     await saveDb();
@@ -333,7 +335,12 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   const { membershipNumber, password } = parsed.data;
-  const member = db.members.find((m) => m.membershipNumber === membershipNumber);
+  let member = db.members.find((m) => m.membershipNumber === membershipNumber);
+  if (!member) {
+    const lower = membershipNumber.toLowerCase();
+    const matches = db.members.filter((m) => m.membershipNumber.toLowerCase() === lower);
+    if (matches.length === 1) member = matches[0];
+  }
   if (!member) {
     res.status(401).json({ error: 'رقم العضوية أو كلمة المرور غير صحيحة.' });
     return;
@@ -720,6 +727,13 @@ app.post('/api/members', requireAuth, async (req: AuthedRequest, res) => {
     guardianName: data.guardianName || '',
     guardianPhone: data.guardianPhone || '',
     notes: data.notes || '',
+    memberships:
+      data.memberships && data.memberships.length > 0
+        ? data.memberships
+        : data.troopId
+          ? [{ troopId: data.troopId, patrolId: targetIsMusic ? null : data.patrolId || null, role: data.role as Role }]
+          : [],
+    inMusicTeam: targetIsMusic || (data.memberships || []).some((a) => musicTroopIds.has(a.troopId)),
     photoUrl: null,
     mustChangePassword: true,
     active: true,
@@ -798,6 +812,38 @@ app.patch('/api/members/:id', requireAuth, async (req: AuthedRequest, res) => {
         return;
       }
       target.patrolId = d.patrolId;
+    }
+  }
+
+  if (d.memberships !== undefined) {
+    if (!isOwner(actor) && !isAdmin(actor) && actor.role !== 'GROUP_LEADER') {
+      res.status(403).json({ error: 'تعديل العضويات والأدوار المتعددة محصور بالمالك أو المسؤول فقط.' });
+      return;
+    }
+    const validTroopIds = new Set(db.troops.map((t) => t.id));
+    const validPatrolMap = new Map(db.patrols.map((p) => [p.id, p]));
+    const sanitized = d.memberships.filter((a) => validTroopIds.has(a.troopId));
+    for (const a of sanitized) {
+      if (musicTroopIds.has(a.troopId) && !isOwner(actor)) {
+        res.status(403).json({ error: 'تعديل عضوية الفريق الموسيقي المستقل محصور بالمالك فقط.' });
+        return;
+      }
+      if (!isOwner(actor) && (a.role === 'OWNER' || a.role === 'ADMIN')) {
+        res.status(403).json({ error: 'لا يمكنك منح صلاحية مالك أو مسؤول.' });
+        return;
+      }
+      if (a.patrolId) {
+        const patrol = validPatrolMap.get(a.patrolId);
+        if (!patrol || patrol.troopId !== a.troopId) {
+          a.patrolId = null;
+        }
+      }
+    }
+    target.memberships = sanitized;
+    const musicEntry = sanitized.find((a) => musicTroopIds.has(a.troopId));
+    if (isOwner(actor)) {
+      target.inMusicTeam = !!musicEntry;
+      target.musicRole = musicEntry ? musicEntry.role : null;
     }
   }
 

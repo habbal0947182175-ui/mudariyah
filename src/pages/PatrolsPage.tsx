@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Loader2, Plus, ShieldCheck, X } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type { BootstrapPayload } from '../shared/types.ts';
-import { getPermissions, ROLE_LABELS } from '../shared/types.ts';
+import { getPermissions, isMemberInPatrol, ROLE_LABELS } from '../shared/types.ts';
 import { EntityImage } from '../components/EntityImage.tsx';
 import { PhotoUploadButton } from '../components/PhotoUploadButton.tsx';
 
@@ -97,7 +97,7 @@ export function PatrolsPage({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {data.patrols.map((patrol) => {
-            const pMembers = data.members.filter((m) => m.patrolId === patrol.id);
+            const pMembers = data.members.filter((m) => isMemberInPatrol(m, patrol.id));
             const tName = troopMap.get(patrol.troopId)?.name || '';
             const canUpload =
               perms.isFullGroupManager ||

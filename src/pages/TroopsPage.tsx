@@ -2,7 +2,15 @@ import { useState } from 'react';
 import { Loader2, Music, Plus, Users, X } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type { BootstrapPayload, ScoutStage, TroopCategory } from '../shared/types.ts';
-import { getPermissions, NINE_SCOUT_STAGES, STAGE_LABELS } from '../shared/types.ts';
+import {
+  getMemberRoleInTroop,
+  getPermissions,
+  isMemberInTroop,
+  MUSIC_LEVEL_LABELS,
+  NINE_SCOUT_STAGES,
+  ROLE_LABELS,
+  STAGE_LABELS,
+} from '../shared/types.ts';
 import { EntityImage } from '../components/EntityImage.tsx';
 import { PhotoUploadButton } from '../components/PhotoUploadButton.tsx';
 
@@ -107,7 +115,7 @@ export function TroopsPage({
           >
             الفرق الكشفية ({scoutTroops.length})
           </button>
-          {(musicTeams.length > 0 || perms.isOwner) && (
+          {(musicTeams.length > 0 || perms.isOwner || data.user.inMusicTeam) && (
             <button
               type="button"
               onClick={() => setActiveTab('MUSIC')}
@@ -135,13 +143,18 @@ export function TroopsPage({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {displayedTroops.map((troop) => {
-            const troopMembers = data.members.filter((m) => m.troopId === troop.id);
+            const isMusic = troop.category === 'MUSIC' || troop.isIndependent || troop.stage === 'MUSIC';
+            const troopMembers = data.members.filter((m) => isMemberInTroop(m, troop.id));
             const troopPatrols = data.patrols.filter((p) => p.troopId === troop.id);
             const leader = troop.leaderId ? memberMap.get(troop.leaderId) : null;
             const vice = troop.viceLeaderId ? memberMap.get(troop.viceLeaderId) : null;
+            const assistant = troop.assistantLeaderId ? memberMap.get(troop.assistantLeaderId) : null;
+            const musicTrainers = isMusic
+              ? troopMembers.filter((m) => m.musicRole === 'TRAINER')
+              : [];
             const canUpload =
               perms.isOwner ||
-              (troop.category !== 'MUSIC' && perms.isFullGroupManager) ||
+              (!isMusic && perms.isFullGroupManager) ||
               ((data.user.role === 'TROOP_LEADER' || data.user.role === 'VICE_LEADER') &&
                 data.user.troopId === troop.id);
 
@@ -206,37 +219,85 @@ export function TroopsPage({
                         {leader?.fullName || 'غير معيّن'}
                       </span>
                     </div>
-                    <div>
-                      <span className="text-[#707974] block">نائب القائد</span>
-                      <span className="font-bold text-[#161B18] mt-0.5 block truncate">
-                        {vice?.fullName || 'غير معيّن'}
-                      </span>
-                    </div>
+                    {isMusic ? (
+                      <div>
+                        <span className="text-[#707974] block">المدربون</span>
+                        <span className="font-bold text-[#161B18] mt-0.5 block truncate">
+                          {musicTrainers.length > 0
+                            ? musicTrainers.map((t) => t.fullName).join('، ')
+                            : 'غير معيّن'}
+                        </span>
+                      </div>
+                    ) : (
+                      <div>
+                        <span className="text-[#707974] block">نائب القائد</span>
+                        <span className="font-bold text-[#161B18] mt-0.5 block truncate">
+                          {vice?.fullName || 'غير معيّن'}
+                        </span>
+                      </div>
+                    )}
+                    {!isMusic && assistant && (
+                      <div className="col-span-2 pt-1">
+                        <span className="text-[#707974]">مساعد القائد: </span>
+                        <span className="font-bold text-[#161B18]">{assistant.fullName}</span>
+                      </div>
+                    )}
                   </div>
 
                   {troopMembers.length > 0 && (
                     <div className="pt-3 border-t border-[#EFEDE7]">
                       <div className="flex items-center gap-1.5 text-xs font-semibold text-[#515A55] mb-1.5">
-                        <Users className="w-3.5 h-3.5" />
-                        <span>الأعضاء</span>
+                        {isMusic ? <Music className="w-3.5 h-3.5 text-[#7A5410]" /> : <Users className="w-3.5 h-3.5" />}
+                        <span>{isMusic ? `العازفون والأعضاء (${troopMembers.length})` : 'الأعضاء'}</span>
                       </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-                        {troopMembers.slice(0, 6).map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => onSelectMember(m.id)}
-                            className="text-[#143D2B] hover:underline font-medium cursor-pointer"
-                          >
-                            {m.fullName}
-                          </button>
-                        ))}
-                        {troopMembers.length > 6 && (
-                          <span className="text-[#707974] font-mono-num">
-                            +{troopMembers.length - 6}
-                          </span>
-                        )}
-                      </div>
+                      {isMusic ? (
+                        <div className="max-h-56 overflow-y-auto divide-y divide-[#F3F1EC] text-xs pr-0.5">
+                          {troopMembers.map((m) => {
+                            const levelLabel = m.musicLevel ? MUSIC_LEVEL_LABELS[m.musicLevel] || m.musicLevel : '';
+                            return (
+                              <div key={m.id} className="py-1.5 flex items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectMember(m.id)}
+                                  className="text-[#143D2B] hover:underline font-medium cursor-pointer text-right truncate"
+                                >
+                                  {m.fullName}
+                                  {m.musicRole === 'TROOP_LEADER' ? ' (قائد)' : m.musicRole === 'TRAINER' ? ' (مدرب)' : ''}
+                                </button>
+                                <span className="text-[11px] text-[#707974] shrink-0">
+                                  {m.musicInstrument || '—'}
+                                  {levelLabel ? ` · ${levelLabel}` : ''}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                          {troopMembers.slice(0, 8).map((m) => {
+                            const rInTroop = getMemberRoleInTroop(m, troop.id);
+                            const isLeaderInTroop =
+                              rInTroop &&
+                              ['TROOP_LEADER', 'VICE_LEADER', 'ASSISTANT_LEADER', 'TRAINER'].includes(rInTroop);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => onSelectMember(m.id)}
+                                className="text-[#143D2B] hover:underline font-medium cursor-pointer"
+                              >
+                                {m.fullName}
+                                {isLeaderInTroop ? ` (${ROLE_LABELS[rInTroop]})` : ''}
+                              </button>
+                            );
+                          })}
+                          {troopMembers.length > 8 && (
+                            <span className="text-[#707974] font-mono-num">
+                              +{troopMembers.length - 8}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type { BootstrapPayload, Patrol } from '../shared/types.ts';
-import { getPermissions } from '../shared/types.ts';
+import { getPermissions, isMemberInTroop } from '../shared/types.ts';
 
 interface PatrolRolesPageProps {
   data: BootstrapPayload;
@@ -90,7 +90,7 @@ export function PatrolRolesPage({
 
       <div className="space-y-5">
         {data.patrols.map((p) => {
-          const candidates = data.members.filter((m) => m.troopId === p.troopId);
+          const candidates = data.members.filter((m) => isMemberInTroop(m, p.troopId));
           const draft = getDraft(p);
           const tName = troopMap.get(p.troopId)?.name || '';
           const fields: Array<{

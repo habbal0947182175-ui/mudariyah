@@ -7,7 +7,13 @@ import type {
   ScopeType,
   Troop,
 } from '../src/shared/types.ts';
-import { LEADER_ROLES } from '../src/shared/types.ts';
+import {
+  getMemberAssignments,
+  hasRoleInTroop,
+  isMemberInPatrol,
+  isMemberInTroop,
+  LEADER_ROLES,
+} from '../src/shared/types.ts';
 
 export const FULL_GROUP_ROLES: ReadonlySet<Role> = new Set([
   'OWNER',
@@ -53,6 +59,34 @@ export function isMemberInMusic(member: Pick<PublicMember, 'stage' | 'troopId'>,
   return member.stage === 'MUSIC' || (!!member.troopId && musicTroopIds.has(member.troopId));
 }
 
+export function hasMusicTeamAccess(
+  member: Pick<PublicMember, 'role' | 'stage' | 'troopId' | 'inMusicTeam'>,
+  musicTroopIds: Set<string>
+): boolean {
+  if (member.role === 'OWNER') return true;
+  if (member.inMusicTeam === true) return true;
+  return isMemberInMusic(member, musicTroopIds);
+}
+
+const MUSIC_LEADER_ROLES: ReadonlySet<Role> = new Set([
+  'TROOP_LEADER',
+  'VICE_LEADER',
+  'ASSISTANT_LEADER',
+  'TRAINER',
+]);
+
+export function isMusicTeamLeader(
+  member: Pick<PublicMember, 'role' | 'stage' | 'troopId' | 'inMusicTeam' | 'musicRole'>,
+  musicTroopIds: Set<string>
+): boolean {
+  if (member.role === 'OWNER') return true;
+  if (isMemberInMusic(member, musicTroopIds) && TROOP_ROLES.has(member.role)) return true;
+  if (member.inMusicTeam === true && !!member.musicRole && MUSIC_LEADER_ROLES.has(member.musicRole)) {
+    return true;
+  }
+  return false;
+}
+
 export function canViewMember(
   actor: PublicMember,
   target: PublicMember,
@@ -62,48 +96,65 @@ export function canViewMember(
   if (isOwner(actor)) return true;
   if (actor.id === target.id) return true;
 
-  const actorInMusic = isMemberInMusic(actor, musicTroopIds);
-  const targetInMusic = isMemberInMusic(target, musicTroopIds);
+  // Music Team leaders can view all Music Team members (dual or independent)
+  if (
+    isMusicTeamLeader(actor, musicTroopIds) &&
+    (target.inMusicTeam === true || isMemberInMusic(target, musicTroopIds))
+  ) {
+    return true;
+  }
 
-  // Music Team is strictly isolated from the 9 scout troops!
-  if (actorInMusic !== targetInMusic) return false;
+  const actorInMusicOnly = isMemberInMusic(actor, musicTroopIds);
+  const targetInMusicOnly = isMemberInMusic(target, musicTroopIds);
 
-  if (actorInMusic && targetInMusic) {
-    return isTroopScoped(actor) && !!actor.troopId && actor.troopId === target.troopId;
+  // Music-only members remain strictly isolated from the 9 scout troops!
+  if (actorInMusicOnly !== targetInMusicOnly) return false;
+
+  if (actorInMusicOnly && targetInMusicOnly) {
+    return isTroopScoped(actor) && !!actor.troopId && isMemberInTroop(target, actor.troopId);
   }
 
   // Scout troops (9 troops)
   if (isFullGroup(actor)) return true;
-  if (isTroopScoped(actor)) {
-    return !!actor.troopId && target.troopId === actor.troopId;
+
+  // If actor has ANY leader role in a troop that target belongs to, they can view target
+  const actorAssignments = getMemberAssignments(actor);
+  for (const a of actorAssignments) {
+    if (TROOP_ROLES.has(a.role) && !musicTroopIds.has(a.troopId) && isMemberInTroop(target, a.troopId)) {
+      return true;
+    }
   }
-  // Regular members / patrol sub-roles only see basic info of their own patrol mates
-  return !!actor.patrolId && target.patrolId === actor.patrolId;
+  if (isTroopScoped(actor) && actor.troopId && isMemberInTroop(target, actor.troopId)) {
+    return true;
+  }
+
+  // Regular members / patrol sub-roles see mates in any patrol they belong to
+  for (const a of actorAssignments) {
+    if (a.patrolId && isMemberInPatrol(target, a.patrolId)) return true;
+  }
+  return !!actor.patrolId && isMemberInPatrol(target, actor.patrolId);
 }
 
 export function canViewTroop(actor: PublicMember, troop: Troop): boolean {
   if (isOwner(actor)) return true;
   if (isMusicTroop(troop)) {
-    // Only Owner or members belonging to the Music Team can see it!
-    return actor.troopId === troop.id || actor.stage === 'MUSIC';
+    // Only Owner or members belonging to the Music Team (primary or dual) can see it!
+    return actor.troopId === troop.id || actor.stage === 'MUSIC' || actor.inMusicTeam === true || isMemberInTroop(actor, troop.id);
   }
-  // Music team members cannot see the 9 scout troops!
+  // Music-only members cannot see the 9 scout troops!
   if (actor.stage === 'MUSIC') return false;
   if (isFullGroup(actor)) return true;
-  return actor.troopId === troop.id;
+  return isMemberInTroop(actor, troop.id);
 }
 
 export function canManageTroop(actor: PublicMember, troop: Troop): boolean {
   if (isOwner(actor)) return true;
   if (isMusicTroop(troop)) {
-    return (actor.role === 'TROOP_LEADER' || actor.role === 'VICE_LEADER') && actor.troopId === troop.id;
+    return isMusicTeamLeader(actor, new Set([troop.id]));
   }
   if (actor.stage === 'MUSIC') return false;
   if (isFullGroup(actor)) return true;
-  if (actor.role === 'TROOP_LEADER' || actor.role === 'VICE_LEADER') {
-    return actor.troopId === troop.id;
-  }
-  return false;
+  return hasRoleInTroop(actor, troop.id, new Set<Role>(['TROOP_LEADER', 'VICE_LEADER']));
 }
 
 export function canViewPatrol(
@@ -114,12 +165,12 @@ export function canViewPatrol(
 ): boolean {
   if (isOwner(actor)) return true;
   if (patrolTroop && isMusicTroop(patrolTroop)) {
-    return actor.troopId === patrolTroopId;
+    return hasMusicTeamAccess(actor, new Set([patrolTroopId]));
   }
   if (actor.stage === 'MUSIC') return false;
   if (isFullGroup(actor)) return true;
-  if (isTroopScoped(actor)) return actor.troopId === patrolTroopId;
-  return actor.patrolId === patrolId;
+  if (hasRoleInTroop(actor, patrolTroopId, TROOP_ROLES)) return true;
+  return isMemberInPatrol(actor, patrolId);
 }
 
 export function canManagePatrol(
@@ -129,14 +180,11 @@ export function canManagePatrol(
 ): boolean {
   if (isOwner(actor)) return true;
   if (patrolTroop && isMusicTroop(patrolTroop)) {
-    return (actor.role === 'TROOP_LEADER' || actor.role === 'VICE_LEADER') && actor.troopId === patrolTroopId;
+    return isMusicTeamLeader(actor, new Set([patrolTroopId]));
   }
   if (actor.stage === 'MUSIC') return false;
   if (isFullGroup(actor)) return true;
-  if (actor.role === 'TROOP_LEADER' || actor.role === 'VICE_LEADER') {
-    return actor.troopId === patrolTroopId;
-  }
-  return false;
+  return hasRoleInTroop(actor, patrolTroopId, new Set<Role>(['TROOP_LEADER', 'VICE_LEADER']));
 }
 
 export function canViewScopedEvent(
@@ -146,27 +194,27 @@ export function canViewScopedEvent(
 ): boolean {
   if (isOwner(actor)) return true;
 
-  const actorInMusic = isMemberInMusic(actor, musicTroopIds);
+  const actorInMusicOnly = isMemberInMusic(actor, musicTroopIds);
   const eventInMusic = !!item.troopId && musicTroopIds.has(item.troopId);
 
   // Music Team events are strictly separate from Scout Group events!
   if (eventInMusic) {
-    return actorInMusic && actor.troopId === item.troopId;
+    return hasMusicTeamAccess(actor, musicTroopIds);
   }
-  if (actorInMusic) {
+  if (actorInMusicOnly) {
     return false;
   }
 
   if (isFullGroup(actor)) return true;
   if (item.scope === 'GROUP') return true;
   if (item.scope === 'TROOP') {
-    return !!actor.troopId && item.troopId === actor.troopId;
+    return !!item.troopId && isMemberInTroop(actor, item.troopId);
   }
   if (item.scope === 'PATROL') {
-    if (isTroopScoped(actor)) {
-      return !!actor.troopId && item.troopId === actor.troopId;
+    if (item.troopId && hasRoleInTroop(actor, item.troopId, TROOP_ROLES)) {
+      return true;
     }
-    return !!actor.patrolId && item.patrolId === actor.patrolId;
+    return !!item.patrolId && isMemberInPatrol(actor, item.patrolId);
   }
   return false;
 }
@@ -180,22 +228,18 @@ export function canManageScopedEvent(
 ): boolean {
   if (isOwner(actor)) return true;
 
-  // STRICT: Only Leaders can create/manage events!
-  if (!isLeader(actor)) return false;
-
-  const actorInMusic = isMemberInMusic(actor, musicTroopIds);
   const targetInMusic = !!troopId && musicTroopIds.has(troopId);
+  if (targetInMusic) {
+    return scope !== 'GROUP' && isMusicTeamLeader(actor, musicTroopIds);
+  }
 
-  if (actorInMusic || targetInMusic) {
-    return actorInMusic && targetInMusic && actor.troopId === troopId && scope !== 'GROUP';
+  if (isMemberInMusic(actor, musicTroopIds)) {
+    return false;
   }
 
   if (isFullGroup(actor)) return true;
-  if (isTroopScoped(actor)) {
-    if (scope === 'GROUP') return false;
-    return !!actor.troopId && troopId === actor.troopId;
-  }
-  return false;
+  if (scope === 'GROUP') return false;
+  return !!troopId && hasRoleInTroop(actor, troopId, TROOP_ROLES);
 }
 
 export function canRecordAttendanceForMember(
@@ -206,24 +250,36 @@ export function canRecordAttendanceForMember(
 ): boolean {
   if (isOwner(actor)) return true;
 
+  const eventInMusic = !!event.troopId && musicTroopIds.has(event.troopId);
+  if (eventInMusic) {
+    return (
+      isMusicTeamLeader(actor, musicTroopIds) &&
+      (target.inMusicTeam === true || isMemberInMusic(target, musicTroopIds))
+    );
+  }
+
   // STRICT: ONLY LEADERS can record attendance! Patrol sub-roles & members cannot!
   if (!isLeader(actor)) return false;
 
   if (!canViewScopedEvent(actor, event, musicTroopIds)) return false;
 
-  const actorInMusic = isMemberInMusic(actor, musicTroopIds);
-  const targetInMusic = isMemberInMusic(target, musicTroopIds);
-  if (actorInMusic !== targetInMusic) return false;
-
-  if (actorInMusic && targetInMusic) {
-    return !!actor.troopId && target.troopId === actor.troopId;
-  }
+  const actorInMusicOnly = isMemberInMusic(actor, musicTroopIds);
+  const targetInMusicOnly = isMemberInMusic(target, musicTroopIds);
+  if (actorInMusicOnly || targetInMusicOnly) return false;
 
   if (isFullGroup(actor)) return true;
 
-  if (isTroopScoped(actor)) {
-    // Strictly only members of the actor's own troop!
-    return !!actor.troopId && target.troopId === actor.troopId;
+  if (event.scope === 'TROOP' && event.troopId) {
+    return hasRoleInTroop(actor, event.troopId, TROOP_ROLES) && isMemberInTroop(target, event.troopId);
+  }
+  if (event.scope === 'PATROL' && event.patrolId && event.troopId) {
+    return hasRoleInTroop(actor, event.troopId, TROOP_ROLES) && isMemberInPatrol(target, event.patrolId);
+  }
+  if (event.scope === 'GROUP') {
+    const actorAssignments = getMemberAssignments(actor);
+    return actorAssignments.some(
+      (a) => TROOP_ROLES.has(a.role) && !musicTroopIds.has(a.troopId) && isMemberInTroop(target, a.troopId)
+    );
   }
 
   return false;
@@ -237,11 +293,11 @@ export function canEditMember(
   if (isOwner(actor)) return true;
   if (actor.id === target.id) return true;
 
-  const actorInMusic = isMemberInMusic(actor, musicTroopIds);
-  const targetInMusic = isMemberInMusic(target, musicTroopIds);
-  if (actorInMusic !== targetInMusic) return false;
+  const actorInMusicOnly = isMemberInMusic(actor, musicTroopIds);
+  const targetInMusicOnly = isMemberInMusic(target, musicTroopIds);
+  if (actorInMusicOnly !== targetInMusicOnly) return false;
 
-  if (actorInMusic && targetInMusic) {
+  if (actorInMusicOnly && targetInMusicOnly) {
     return (actor.role === 'TROOP_LEADER' || actor.role === 'VICE_LEADER') && actor.troopId === target.troopId;
   }
 
@@ -250,8 +306,12 @@ export function canEditMember(
     return true;
   }
   if (actor.role === 'GROUP_LEADER' && target.role !== 'OWNER' && target.role !== 'ADMIN') return true;
-  if (actor.role === 'TROOP_LEADER' && !!actor.troopId && target.troopId === actor.troopId && !FULL_GROUP_ROLES.has(target.role)) {
-    return true;
+
+  const actorAssignments = getMemberAssignments(actor);
+  for (const a of actorAssignments) {
+    if (a.role === 'TROOP_LEADER' && !musicTroopIds.has(a.troopId) && isMemberInTroop(target, a.troopId) && !FULL_GROUP_ROLES.has(target.role)) {
+      return true;
+    }
   }
   return false;
 }
@@ -289,10 +349,13 @@ export function canUploadPhoto(
 ): boolean {
   if (isOwner(actor)) return true;
 
-  const actorInMusic = isMemberInMusic(actor, musicTroopIds);
   const targetInMusic = !!targetTroopId && musicTroopIds.has(targetTroopId);
-  if (targetInMusic && !actorInMusic) return false;
-  if (!targetInMusic && actorInMusic) return targetType === 'MEMBER' && targetMemberId === actor.id;
+  if (targetInMusic) {
+    return isMusicTeamLeader(actor, musicTroopIds);
+  }
+  if (isMemberInMusic(actor, musicTroopIds)) {
+    return targetType === 'MEMBER' && targetMemberId === actor.id;
+  }
 
   if (isFullGroup(actor)) return true;
   if (targetType === 'MEMBER') {
