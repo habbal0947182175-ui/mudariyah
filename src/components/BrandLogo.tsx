@@ -1,4 +1,4 @@
-export const DEFAULT_GROUP_LOGO = '/src/assets/images/scout_emblem_modariya_1798449701466.jpg';
+export const DEFAULT_GROUP_LOGO = '/src/assets/images/modariya_emblem_exact_1798456546650.jpg';
 
 interface BrandLogoProps {
   src?: string | null;

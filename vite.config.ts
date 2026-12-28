@@ -20,7 +20,7 @@ export default defineConfig(() => {
           description: 'نظام إدارة الفوج الأول الكشفي في المضرية مع دعم العمل بدون إنترنت والمزامنة التلقائية ورمز QR.',
           lang: 'ar',
           dir: 'rtl',
-          theme_color: '#143D2B',
+          theme_color: '#7B1A16',
           background_color: '#F6F5F1',
           display: 'standalone',
           orientation: 'portrait-primary',
@@ -28,19 +28,19 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/pwa-192x192.png?v=2',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/pwa-512x512.png?v=2',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/pwa-maskable-512x512.png?v=2',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
