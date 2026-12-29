@@ -26,6 +26,13 @@ import {
   type StoredMember,
 } from './server/db.ts';
 import {
+  createSubscriptionRecord,
+  dispatchScopedPushNotification,
+  ensureVapidKeys,
+  isValidPushEndpoint,
+  sendTestPushToMember,
+} from './server/push.ts';
+import {
   canDeleteMemberPermanently,
   canDismissMember,
   canEditMember,
@@ -903,6 +910,7 @@ app.post('/api/members/:id/dismiss', requireAuth, async (req: AuthedRequest, res
     if (p.treasurerId === target.id) p.treasurerId = null;
   }
   db.sessions = db.sessions.filter((s) => s.memberId !== target.id);
+  db.pushSubscriptions = (db.pushSubscriptions || []).filter((s) => s.memberId !== target.id);
 
   addAuditLog(actor, 'فصل عضو من الفوج', 'MEMBER', target.id, `تم فصل ${target.fullName} (${target.membershipNumber}). السبب: ${parsed.data.reason}`);
   await saveDb();
@@ -982,6 +990,7 @@ app.delete('/api/members/:id', requireAuth, async (req: AuthedRequest, res) => {
   }
 
   db.sessions = db.sessions.filter((s) => s.memberId !== target.id);
+  db.pushSubscriptions = (db.pushSubscriptions || []).filter((s) => s.memberId !== target.id);
   for (const t of db.troops) {
     if (t.leaderId === target.id) t.leaderId = null;
     if (t.viceLeaderId === target.id) t.viceLeaderId = null;
@@ -1524,6 +1533,7 @@ app.post('/api/meetings', requireAuth, async (req: AuthedRequest, res) => {
     scope: scopeEnum,
     troopId: z.string().nullable().optional().default(null),
     patrolId: z.string().nullable().optional().default(null),
+    targetMemberIds: z.array(z.string().min(1).max(80)).max(200).optional(),
     date: z.string().trim().min(8).max(20),
     startTime: z.string().trim().min(3).max(10),
     endTime: z.string().trim().max(10).optional().default(''),
@@ -1541,6 +1551,11 @@ app.post('/api/meetings', requireAuth, async (req: AuthedRequest, res) => {
     return;
   }
 
+  const validTargetIds =
+    d.targetMemberIds && d.targetMemberIds.length > 0
+      ? d.targetMemberIds.filter((id) => db.members.some((m) => m.id === id && m.active && m.status !== 'DISMISSED'))
+      : undefined;
+
   const now = new Date().toISOString();
   const meeting = {
     id: `meet-${crypto.randomUUID().slice(0, 8)}`,
@@ -1548,6 +1563,7 @@ app.post('/api/meetings', requireAuth, async (req: AuthedRequest, res) => {
     scope: d.scope,
     troopId: effectiveTroopId,
     patrolId: d.scope === 'PATROL' ? d.patrolId || actor.patrolId : null,
+    targetMemberIds: validTargetIds && validTargetIds.length > 0 ? validTargetIds : undefined,
     date: d.date,
     startTime: d.startTime,
     endTime: d.endTime,
@@ -1561,6 +1577,30 @@ app.post('/api/meetings', requireAuth, async (req: AuthedRequest, res) => {
   db.meetings.unshift(meeting);
   addAuditLog(actor, 'إنشاء اجتماع', 'MEETING', meeting.id, `تم جدولة الاجتماع: ${meeting.title}.`);
   await saveDb();
+
+  const scopeLabel = meeting.targetMemberIds?.length
+    ? 'موجه لأعضاء محددين'
+    : meeting.scope === 'PATROL'
+      ? db.patrols.find((p) => p.id === meeting.patrolId)?.name || 'طليعة'
+      : meeting.scope === 'TROOP'
+        ? db.troops.find((t) => t.id === meeting.troopId)?.name || 'فرقة'
+        : 'عام للفوج';
+
+  void dispatchScopedPushNotification({
+    scope: meeting.scope,
+    troopId: meeting.troopId,
+    patrolId: meeting.patrolId,
+    targetMemberIds: meeting.targetMemberIds,
+    payload: {
+      title: `اجتماع جديد: ${meeting.title}`,
+      body: `${meeting.date} الساعة ${meeting.startTime}${meeting.location ? ` · ${meeting.location}` : ''} (${scopeLabel})`,
+      tag: `meeting-${meeting.id}`,
+      url: '/?open=meetings',
+      kind: 'MEETING',
+      eventId: meeting.id,
+    },
+  });
+
   res.status(201).json({ meeting });
 });
 
@@ -1595,6 +1635,7 @@ app.post('/api/activities', requireAuth, async (req: AuthedRequest, res) => {
     scope: scopeEnum,
     troopId: z.string().nullable().optional().default(null),
     patrolId: z.string().nullable().optional().default(null),
+    targetMemberIds: z.array(z.string().min(1).max(80)).max(200).optional(),
     date: z.string().trim().min(8).max(20),
     location: z.string().trim().max(120).optional().default(''),
     description: z.string().trim().max(800).optional().default(''),
@@ -1607,6 +1648,12 @@ app.post('/api/activities', requireAuth, async (req: AuthedRequest, res) => {
     res.status(403).json({ error: 'إضافة النشاطات محصورة بالقادة ومالك الفوج ضمن نطاقهم فقط.' });
     return;
   }
+
+  const validTargetIds =
+    d.targetMemberIds && d.targetMemberIds.length > 0
+      ? d.targetMemberIds.filter((id) => db.members.some((m) => m.id === id && m.active && m.status !== 'DISMISSED'))
+      : undefined;
+
   const now = new Date().toISOString();
   const activity = {
     id: `act-${crypto.randomUUID().slice(0, 8)}`,
@@ -1615,6 +1662,7 @@ app.post('/api/activities', requireAuth, async (req: AuthedRequest, res) => {
     scope: d.scope,
     troopId: effectiveTroopId,
     patrolId: d.scope === 'PATROL' ? d.patrolId || actor.patrolId : null,
+    targetMemberIds: validTargetIds && validTargetIds.length > 0 ? validTargetIds : undefined,
     date: d.date,
     location: d.location,
     description: d.description,
@@ -1626,6 +1674,30 @@ app.post('/api/activities', requireAuth, async (req: AuthedRequest, res) => {
   db.activities.unshift(activity);
   addAuditLog(actor, 'إضافة نشاط', 'ACTIVITY', activity.id, `تم إضافة النشاط: ${activity.title}.`);
   await saveDb();
+
+  const scopeLabel = activity.targetMemberIds?.length
+    ? 'موجه لأعضاء محددين'
+    : activity.scope === 'PATROL'
+      ? db.patrols.find((p) => p.id === activity.patrolId)?.name || 'طليعة'
+      : activity.scope === 'TROOP'
+        ? db.troops.find((t) => t.id === activity.troopId)?.name || 'فرقة'
+        : 'عام للفوج';
+
+  void dispatchScopedPushNotification({
+    scope: activity.scope,
+    troopId: activity.troopId,
+    patrolId: activity.patrolId,
+    targetMemberIds: activity.targetMemberIds,
+    payload: {
+      title: `نشاط جديد: ${activity.title}`,
+      body: `${activity.date}${activity.location ? ` · ${activity.location}` : ''} (${scopeLabel})`,
+      tag: `activity-${activity.id}`,
+      url: '/?open=activities',
+      kind: 'ACTIVITY',
+      eventId: activity.id,
+    },
+  });
+
   res.status(201).json({ activity });
 });
 
@@ -1665,6 +1737,21 @@ app.post('/api/announcements', requireAuth, async (req: AuthedRequest, res) => {
   db.announcements.unshift(announcement);
   addAuditLog(actor, 'نشر إعلان', 'ANNOUNCEMENT', announcement.id, `تم نشر الإعلان: ${announcement.title}.`);
   await saveDb();
+
+  void dispatchScopedPushNotification({
+    scope: announcement.scope,
+    troopId: announcement.troopId,
+    patrolId: announcement.patrolId,
+    payload: {
+      title: `إعلان: ${announcement.title}`,
+      body: announcement.body.slice(0, 140),
+      tag: `announcement-${announcement.id}`,
+      url: '/?open=activities',
+      kind: 'ANNOUNCEMENT',
+      eventId: announcement.id,
+    },
+  });
+
   res.status(201).json({ announcement });
 });
 
@@ -1863,6 +1950,102 @@ app.post('/api/transfers', requireAuth, async (req: AuthedRequest, res) => {
 });
 
 // ========================
+// WEB PUSH NOTIFICATIONS
+// ========================
+app.get('/api/push/public-key', requireAuth, async (req: AuthedRequest, res) => {
+  const actor = req.actor!;
+  const db = getDb();
+  try {
+    const keys = await ensureVapidKeys(db);
+    const subscribedCount = (db.pushSubscriptions || []).filter((s) => s.memberId === actor.id).length;
+    res.json({ publicKey: keys.publicKey, subscribedCount });
+  } catch (err) {
+    console.error('VAPID key init error:', err);
+    res.status(500).json({ error: 'تعذر تجهيز مفاتيح الإشعارات حالياً.' });
+  }
+});
+
+app.post('/api/push/subscribe', requireAuth, async (req: AuthedRequest, res) => {
+  const actor = req.actor!;
+  const schema = z.object({
+    endpoint: z.string().trim().min(10).max(2048),
+    keys: z.object({
+      p256dh: z.string().trim().min(16).max(300).regex(/^[A-Za-z0-9_-]+=*$/),
+      auth: z.string().trim().min(8).max(120).regex(/^[A-Za-z0-9_-]+=*$/),
+    }),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'بيانات اشتراك الإشعارات غير صالحة.' });
+    return;
+  }
+  if (!isValidPushEndpoint(parsed.data.endpoint)) {
+    res.status(400).json({ error: 'عنوان خدمة الإشعارات غير معتمد أو غير آمن.' });
+    return;
+  }
+
+  const db = getDb();
+  if (!Array.isArray(db.pushSubscriptions)) db.pushSubscriptions = [];
+  const now = new Date().toISOString();
+  const existing = db.pushSubscriptions.find((s) => s.endpoint === parsed.data.endpoint);
+  if (existing) {
+    existing.memberId = actor.id;
+    existing.keys = parsed.data.keys;
+    existing.userAgent = String(req.headers['user-agent'] || '').slice(0, 200);
+    existing.updatedAt = now;
+  } else {
+    db.pushSubscriptions.push(
+      createSubscriptionRecord({
+        memberId: actor.id,
+        endpoint: parsed.data.endpoint,
+        p256dh: parsed.data.keys.p256dh,
+        auth: parsed.data.keys.auth,
+        userAgent: String(req.headers['user-agent'] || ''),
+      })
+    );
+  }
+  await saveDb();
+  const subscribedCount = db.pushSubscriptions.filter((s) => s.memberId === actor.id).length;
+  res.status(201).json({ ok: true, subscribedCount });
+});
+
+app.post('/api/push/unsubscribe', requireAuth, async (req: AuthedRequest, res) => {
+  const actor = req.actor!;
+  const schema = z.object({ endpoint: z.string().trim().min(10).max(2048) });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'عنوان الاشتراك غير صالح.' });
+    return;
+  }
+  const db = getDb();
+  const before = (db.pushSubscriptions || []).length;
+  db.pushSubscriptions = (db.pushSubscriptions || []).filter(
+    (s) => !(s.memberId === actor.id && s.endpoint === parsed.data.endpoint)
+  );
+  if (db.pushSubscriptions.length !== before) {
+    await saveDb();
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/push/test', requireAuth, async (req: AuthedRequest, res) => {
+  const actor = req.actor!;
+  try {
+    const result = await sendTestPushToMember(actor.id, actor.fullName);
+    if (result.total === 0) {
+      res.status(400).json({
+        error: 'لم يتم تفعيل الإشعارات على هذا الجهاز بعد. اضغط «تفعيل الإشعارات» أولاً.',
+      });
+      return;
+    }
+    res.json({ ok: result.sent > 0, ...result });
+  } catch (err) {
+    console.error('Test push error:', err);
+    res.status(500).json({ error: 'تعذر إرسال الإشعار التجريبي حالياً.' });
+  }
+});
+
+// ========================
 // AUDIT LOGS (OWNER / ADMIN ONLY)
 // ========================
 app.get('/api/audit-logs', requireAuth, (req: AuthedRequest, res) => {
@@ -1885,6 +2068,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 async function startServer() {
+  void ensureVapidKeys().catch((err) => console.error('VAPID init warning:', err));
   if (!IS_PROD) {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },

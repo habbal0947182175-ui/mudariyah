@@ -211,6 +211,7 @@ export const api = {
     scope: 'GROUP' | 'TROOP' | 'PATROL';
     troopId?: string | null;
     patrolId?: string | null;
+    targetMemberIds?: string[];
     date: string;
     startTime: string;
     endTime?: string;
@@ -232,6 +233,7 @@ export const api = {
     scope: 'GROUP' | 'TROOP' | 'PATROL';
     troopId?: string | null;
     patrolId?: string | null;
+    targetMemberIds?: string[];
     date: string;
     location?: string;
     description?: string;
@@ -274,4 +276,21 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getAuditLogs: () => apiRequest<{ logs: AuditLog[] }>('/api/audit-logs'),
+  getPushPublicKey: () =>
+    apiRequest<{ publicKey: string; subscribedCount: number }>('/api/push/public-key'),
+  subscribePush: (payload: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    apiRequest<{ ok: boolean; subscribedCount: number }>('/api/push/subscribe', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  unsubscribePush: (endpoint: string) =>
+    apiRequest<{ ok: boolean }>('/api/push/unsubscribe', {
+      method: 'POST',
+      body: JSON.stringify({ endpoint }),
+    }),
+  sendTestPush: () =>
+    apiRequest<{ ok: boolean; sent: number; failed: number; total: number; pruned: number }>(
+      '/api/push/test',
+      { method: 'POST' }
+    ),
 };

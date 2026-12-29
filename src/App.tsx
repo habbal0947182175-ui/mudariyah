@@ -55,6 +55,13 @@ import { PWAInstallButton } from './components/PWAInstallModal.tsx';
 import { ImageLightbox } from './components/ImageLightbox.tsx';
 import { EntityImage } from './components/EntityImage.tsx';
 import { BrandLogo } from './components/BrandLogo.tsx';
+import { PushPermissionPrompt } from './components/PushPermissionPrompt.tsx';
+import {
+  ensurePushSubscribedSilently,
+  getNotificationPermission,
+  getPushSupportState,
+  unsubscribeFromWebPush,
+} from './lib/pushClient.ts';
 
 interface ToastState {
   id: number;
@@ -95,6 +102,7 @@ export default function App() {
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(null);
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [showPushPrompt, setShowPushPrompt] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -122,6 +130,26 @@ export default function App() {
       iconEl.href = activeLogoUrl || '/pwa-192x192.png?v=4';
     }
   }, [activeLogoUrl]);
+
+  // Deep-link when tapping a native system push notification
+  useEffect(() => {
+    if (!snapshot) return;
+    const params = new URLSearchParams(window.location.search);
+    const open = params.get('open');
+    if (open === 'meetings' || open === 'activities' || open === 'profile') {
+      setRoute(open);
+      params.delete('open');
+      const qs = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+    }
+  }, [snapshot]);
+
+  // Keep push subscription synced silently whenever permission is already granted
+  useEffect(() => {
+    if (snapshot && sync.isOnline) {
+      void ensurePushSubscribedSilently();
+    }
+  }, [snapshot?.user.id, sync.isOnline]);
 
   const refreshBootstrap = useCallback(async () => {
     if (!navigator.onLine) return;
@@ -207,6 +235,11 @@ export default function App() {
     setLastSyncedAt(fresh.syncedAt);
     setRoute('dashboard');
     showToast('تم تسجيل الدخول وتحديث بيانات الفوج على جهازك.');
+    if (getPushSupportState() === 'SUPPORTED' && getNotificationPermission() === 'default') {
+      setShowPushPrompt(true);
+    } else if (getNotificationPermission() === 'granted') {
+      void ensurePushSubscribedSilently();
+    }
   }, [showToast]);
 
   const handleLogout = useCallback(async () => {
@@ -219,6 +252,7 @@ export default function App() {
     }
     try {
       if (navigator.onLine) {
+        await unsubscribeFromWebPush().catch(() => {});
         await api.logout();
       }
     } catch {
@@ -227,6 +261,7 @@ export default function App() {
     setMemoryToken(null);
     await clearCachedSnapshotOnLogout();
     setSnapshot(null);
+    setShowPushPrompt(false);
     setIsEnteredOffline(false);
     setRoute('dashboard');
   }, [showToast, sync.pendingCount]);
@@ -703,6 +738,17 @@ export default function App() {
         title={lightbox?.title}
         onClose={() => setLightbox(null)}
       />
+
+      {/* Push Notification Permission Prompt (shown upon login when default) */}
+      {showPushPrompt && (
+        <PushPermissionPrompt
+          onDismiss={() => setShowPushPrompt(false)}
+          onDone={(enabled, msg) => {
+            setShowPushPrompt(false);
+            if (msg) showToast(msg, enabled ? 'success' : 'error');
+          }}
+        />
+      )}
 
       {/* Toast Notification */}
       {toast && (

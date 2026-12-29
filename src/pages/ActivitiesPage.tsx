@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calendar, CheckSquare, Loader2, MapPin, Megaphone, Plus, Trash2, X } from 'lucide-react';
+import { Calendar, CheckSquare, Loader2, MapPin, Megaphone, Plus, Trash2, Users, X } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type {
   ActivityCategory,
@@ -15,6 +15,7 @@ import {
 } from '../shared/types.ts';
 import { EntityImage } from '../components/EntityImage.tsx';
 import { PhotoUploadButton } from '../components/PhotoUploadButton.tsx';
+import { TargetMembersPicker } from '../components/TargetMembersPicker.tsx';
 
 interface ActivitiesPageProps {
   data: BootstrapPayload;
@@ -42,6 +43,9 @@ export function ActivitiesPage({
   const [actTitle, setActTitle] = useState('');
   const [actCat, setActCat] = useState<ActivityCategory>('HIKE');
   const [actScope, setActScope] = useState<ScopeType>(perms.isFullGroupManager ? 'GROUP' : 'TROOP');
+  const [actTroopId, setActTroopId] = useState(data.user.troopId || data.troops[0]?.id || '');
+  const [actPatrolId, setActPatrolId] = useState(data.user.patrolId || data.patrols[0]?.id || '');
+  const [actTargetMemberIds, setActTargetMemberIds] = useState<string[]>([]);
   const [actDate, setActDate] = useState(new Date().toISOString().slice(0, 10));
   const [actLoc, setActLoc] = useState('');
   const [actDesc, setActDesc] = useState('');
@@ -66,8 +70,9 @@ export function ActivitiesPage({
         title: actTitle.trim(),
         category: actCat,
         scope: actScope,
-        troopId: actScope === 'GROUP' ? null : data.user.troopId || data.troops[0]?.id || null,
-        patrolId: actScope === 'PATROL' ? data.user.patrolId || data.patrols[0]?.id || null : null,
+        troopId: actScope === 'GROUP' ? null : actTroopId || data.user.troopId || data.troops[0]?.id || null,
+        patrolId: actScope === 'PATROL' ? actPatrolId || data.user.patrolId || data.patrols[0]?.id || null : null,
+        targetMemberIds: actTargetMemberIds.length > 0 ? actTargetMemberIds : undefined,
         date: actDate,
         location: actLoc.trim(),
         description: actDesc.trim(),
@@ -76,8 +81,9 @@ export function ActivitiesPage({
       setActTitle('');
       setActLoc('');
       setActDesc('');
+      setActTargetMemberIds([]);
       await onRefresh();
-      onToast('تم إضافة النشاط بنجاح.');
+      onToast('تم إضافة النشاط بنجاح وإرسال الإشعارات.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إضافة النشاط.', 'error');
     } finally {
@@ -236,6 +242,12 @@ export function ActivitiesPage({
                           {act.location}
                         </span>
                       )}
+                      {act.targetMemberIds && act.targetMemberIds.length > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[#143D2B] font-semibold">
+                          <Users className="w-3.5 h-3.5" />
+                          موجه لـ {act.targetMemberIds.length} عضو
+                        </span>
+                      )}
                     </div>
                     {act.description && (
                       <p className="mt-2 text-xs text-[#515A55] leading-relaxed line-clamp-3">
@@ -323,7 +335,7 @@ export function ActivitiesPage({
           onClick={() => setShowCreateAct(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl bg-white border border-[#E2DFD7] p-6 shadow-xl"
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white border border-[#E2DFD7] p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#E2DFD7]">
@@ -388,15 +400,57 @@ export function ActivitiesPage({
                   />
                 </div>
               </div>
+              {(actScope !== 'GROUP' && perms.isFullGroupManager) || (actScope === 'PATROL' && perms.canManageEvents) ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {perms.isFullGroupManager && (
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">الفرقة</label>
+                      <select
+                        value={actTroopId}
+                        onChange={(e) => setActTroopId(e.target.value)}
+                        className="w-full min-h-[42px] px-3 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-sm"
+                      >
+                        {data.troops.map((t) => (
+                          <option key={t.id} value={t.id}>{t.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {actScope === 'PATROL' && perms.canManageEvents && (
+                    <div>
+                      <label className="block text-xs font-semibold mb-1">الطليعة</label>
+                      <select
+                        value={actPatrolId}
+                        onChange={(e) => setActPatrolId(e.target.value)}
+                        className="w-full min-h-[42px] px-3 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-sm"
+                      >
+                        {data.patrols
+                          .filter((p) => !actTroopId || p.troopId === actTroopId)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>{p.name}</option>
+                          ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              ) : null}
               <div>
                 <label className="block text-xs font-semibold mb-1">التفاصيل</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={actDesc}
                   onChange={(e) => setActDesc(e.target.value)}
                   className="w-full p-3 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-sm"
                 />
               </div>
+              <TargetMembersPicker
+                members={data.members}
+                scope={actScope}
+                troopId={actScope === 'GROUP' ? null : actTroopId || data.user.troopId || null}
+                patrolId={actScope === 'PATROL' ? actPatrolId || data.user.patrolId || null : null}
+                selectedIds={actTargetMemberIds}
+                onChange={setActTargetMemberIds}
+              />
               <button
                 type="submit"
                 disabled={savingAct}

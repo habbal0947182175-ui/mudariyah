@@ -33,10 +33,27 @@ export interface StoredSession {
   expiresAt: string;
 }
 
+export interface StoredPushSubscription {
+  id: string;
+  memberId: string;
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  userAgent: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DatabaseSchema {
   version: number;
   ownerClaimed: boolean;
   groupLogoUrl?: string | null;
+  vapidKeys?: {
+    publicKey: string;
+    privateKey: string;
+  };
   members: StoredMember[];
   troops: Troop[];
   patrols: Patrol[];
@@ -47,6 +64,7 @@ export interface DatabaseSchema {
   activityAttendance: AttendanceRecord[];
   transfers: TransferRecord[];
   sessions: StoredSession[];
+  pushSubscriptions: StoredPushSubscription[];
   auditLogs: AuditLog[];
 }
 
@@ -258,6 +276,7 @@ function createInitialEmptyDb(): DatabaseSchema {
     activityAttendance: [],
     transfers: [],
     sessions: [],
+    pushSubscriptions: [],
     auditLogs: [],
   };
 }
@@ -325,6 +344,11 @@ function migrateDbIfNeeded(db: DatabaseSchema): boolean {
         changed = true;
       }
     }
+  }
+
+  if (!Array.isArray(db.pushSubscriptions)) {
+    db.pushSubscriptions = [];
+    changed = true;
   }
 
   if ((db.version || 1) < 2) {

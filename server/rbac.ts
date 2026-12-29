@@ -189,7 +189,7 @@ export function canManagePatrol(
 
 export function canViewScopedEvent(
   actor: PublicMember,
-  item: { scope: ScopeType; troopId: string | null; patrolId: string | null },
+  item: { scope: ScopeType; troopId: string | null; patrolId: string | null; targetMemberIds?: string[] },
   musicTroopIds: Set<string> = new Set()
 ): boolean {
   if (isOwner(actor)) return true;
@@ -202,6 +202,14 @@ export function canViewScopedEvent(
     return hasMusicTeamAccess(actor, musicTroopIds);
   }
   if (actorInMusicOnly) {
+    return false;
+  }
+
+  // Specific-member targeted events: visible to targeted members, full-group managers, and leaders of that troop
+  if (Array.isArray(item.targetMemberIds) && item.targetMemberIds.length > 0) {
+    if (isFullGroup(actor)) return true;
+    if (item.targetMemberIds.includes(actor.id)) return true;
+    if (item.troopId && hasRoleInTroop(actor, item.troopId, TROOP_ROLES)) return true;
     return false;
   }
 

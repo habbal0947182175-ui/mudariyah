@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Calendar, CheckSquare, Loader2, MapPin, Plus, Trash2, X } from 'lucide-react';
+import { Calendar, CheckSquare, Loader2, MapPin, Plus, Trash2, Users, X } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type { BootstrapPayload, ScopeType } from '../shared/types.ts';
 import { getPermissions, SCOPE_LABELS } from '../shared/types.ts';
+import { TargetMembersPicker } from '../components/TargetMembersPicker.tsx';
 
 interface MeetingsPageProps {
   data: BootstrapPayload;
@@ -34,6 +35,7 @@ export function MeetingsPage({
   const [endTime, setEndTime] = useState('17:30');
   const [location, setLocation] = useState('');
   const [agenda, setAgenda] = useState('');
+  const [targetMemberIds, setTargetMemberIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
   const troopMap = new Map(data.troops.map((t) => [t.id, t]));
@@ -54,6 +56,7 @@ export function MeetingsPage({
         scope,
         troopId: scope === 'GROUP' ? null : troopId || data.user.troopId || null,
         patrolId: scope === 'PATROL' ? patrolId || data.user.patrolId || null : null,
+        targetMemberIds: targetMemberIds.length > 0 ? targetMemberIds : undefined,
         date,
         startTime,
         endTime,
@@ -64,8 +67,9 @@ export function MeetingsPage({
       setTitle('');
       setLocation('');
       setAgenda('');
+      setTargetMemberIds([]);
       await onRefresh();
-      onToast('تم جدولة الاجتماع بنجاح.');
+      onToast('تم جدولة الاجتماع بنجاح وإرسال الإشعارات.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إنشاء الاجتماع.', 'error');
     } finally {
@@ -178,6 +182,12 @@ export function MeetingsPage({
                       <span className="inline-flex items-center gap-1">
                         <MapPin className="w-3.5 h-3.5 text-[#707974]" />
                         {m.location}
+                      </span>
+                    )}
+                    {m.targetMemberIds && m.targetMemberIds.length > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[#143D2B] font-semibold">
+                        <Users className="w-3.5 h-3.5" />
+                        موجه لـ {m.targetMemberIds.length} عضو
                       </span>
                     )}
                   </div>
@@ -338,6 +348,14 @@ export function MeetingsPage({
                   className="w-full p-3 rounded-lg border border-[#D4D0C6] bg-[#FAF9F6] text-sm"
                 />
               </div>
+              <TargetMembersPicker
+                members={data.members}
+                scope={scope}
+                troopId={scope === 'GROUP' ? null : troopId || data.user.troopId || null}
+                patrolId={scope === 'PATROL' ? patrolId || data.user.patrolId || null : null}
+                selectedIds={targetMemberIds}
+                onChange={setTargetMemberIds}
+              />
               <button
                 type="submit"
                 disabled={saving}

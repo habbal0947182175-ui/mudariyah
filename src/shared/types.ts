@@ -221,6 +221,7 @@ export interface Meeting {
   location: string;
   agenda: string;
   notes: string;
+  targetMemberIds?: string[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -237,6 +238,7 @@ export interface Activity {
   location: string;
   description: string;
   photoUrl: string | null;
+  targetMemberIds?: string[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;

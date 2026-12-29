@@ -1,6 +1,13 @@
-import { useRef, useState } from 'react';
-import { KeyRound, Loader2, LogOut, RotateCcw, Shield, Upload } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Bell, BellOff, KeyRound, Loader2, LogOut, RotateCcw, Send, Shield, Upload } from 'lucide-react';
 import { api } from '../lib/api.ts';
+import {
+  getCurrentPushSubscription,
+  getNotificationPermission,
+  getPushSupportState,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+} from '../lib/pushClient.ts';
 import type { BootstrapPayload } from '../shared/types.ts';
 import { getMemberAssignments, getPermissions, ROLE_LABELS, STAGE_LABELS } from '../shared/types.ts';
 import { EntityImage } from '../components/EntityImage.tsx';
@@ -36,6 +43,82 @@ export function ProfilePage({
   const [savingPwd, setSavingPwd] = useState(false);
   const [savingLogo, setSavingLogo] = useState(false);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Web Push Notification settings state
+  const pushSupport = getPushSupportState();
+  const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    getNotificationPermission()
+  );
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const sub = await getCurrentPushSubscription();
+      if (active) {
+        setPushSubscribed(!!sub && getNotificationPermission() === 'granted');
+        setNotifPermission(getNotificationPermission());
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleTogglePush = async () => {
+    if (!isOnline) {
+      onToast('إدارة الإشعارات الفورية تتطلب اتصالاً بالإنترنت.', 'error');
+      return;
+    }
+    setPushBusy(true);
+    try {
+      if (pushSubscribed) {
+        await unsubscribeFromWebPush();
+        setPushSubscribed(false);
+        onToast('تم إيقاف الإشعارات الفورية على هذا الجهاز.');
+      } else {
+        const res = await subscribeToWebPush(true);
+        setNotifPermission(res.permission);
+        setPushSubscribed(res.ok);
+        onToast(res.message, res.ok ? 'success' : 'error');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر تحديث إعداد الإشعارات.', 'error');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    if (!isOnline) {
+      onToast('إرسال إشعار تجريبي يتطلب اتصالاً بالإنترنت.', 'error');
+      return;
+    }
+    setTestingPush(true);
+    try {
+      if (!pushSubscribed) {
+        const subRes = await subscribeToWebPush(true);
+        setNotifPermission(subRes.permission);
+        setPushSubscribed(subRes.ok);
+        if (!subRes.ok) {
+          onToast(subRes.message, 'error');
+          return;
+        }
+      }
+      const res = await api.sendTestPush();
+      if (res.sent > 0) {
+        onToast(`تم إرسال الإشعار التجريبي بنجاح إلى ${res.sent} جهاز.`);
+      } else {
+        onToast('تعذر تسليم الإشعار التجريبي. يرجى إعادة تفعيل الإشعارات.', 'error');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر إرسال الإشعار التجريبي.', 'error');
+    } finally {
+      setTestingPush(false);
+    }
+  };
 
   const handleLogoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -293,6 +376,88 @@ export function ProfilePage({
               بطاقة رمز QR الخاصة بك
             </h3>
             <MemberQRCode member={user} troopName={troop?.name} patrolName={patrol?.name} />
+          </section>
+
+          {/* Push Notifications Settings & Test Button */}
+          <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-[#161B18] flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[#143D2B]" />
+                  <span>الإشعارات الفورية (Push)</span>
+                </h3>
+                <p className="text-xs text-[#707974] mt-1 leading-relaxed">
+                  تصلك تنبيهات الاجتماعات والنشاطات والإعلانات على شاشة القفل وشريط الإشعارات حتى لو كان التطبيق مغلقاً.
+                </p>
+              </div>
+              <span
+                className={`text-[11px] font-bold px-2.5 py-1 rounded-md shrink-0 ${
+                  pushSubscribed
+                    ? 'bg-[#DCFCE7] text-[#166534]'
+                    : notifPermission === 'denied'
+                      ? 'bg-[#FEE2E2] text-[#991B1B]'
+                      : 'bg-[#F1EFEA] text-[#515A55]'
+                }`}
+              >
+                {pushSubscribed
+                  ? 'مفعّلة'
+                  : notifPermission === 'denied'
+                    ? 'مرفوضة'
+                    : pushSupport === 'IOS_NEEDS_INSTALL'
+                      ? 'ثبّت التطبيق'
+                      : 'غير مفعّلة'}
+              </span>
+            </div>
+
+            {pushSupport === 'IOS_NEEDS_INSTALL' && (
+              <p className="text-xs text-[#92400E] bg-[#FEF3C7] border border-[#F59E0B]/40 rounded-lg p-3 leading-relaxed">
+                على أجهزة iPhone وiPad: اضغط زر المشاركة في Safari ثم «إضافة إلى الشاشة الرئيسية»، وافتح التطبيق من أيقونته لتفعيل إشعارات شاشة القفل.
+              </p>
+            )}
+
+            {pushSupport === 'UNSUPPORTED' && (
+              <p className="text-xs text-[#515A55] bg-[#F6F5F1] border border-[#E2DFD7] rounded-lg p-3">
+                هذا المتصفح لا يدعم Web Push. جرّب Chrome أو Edge أو Safari (iOS 16.4+) بعد تثبيت التطبيق.
+              </p>
+            )}
+
+            {notifPermission === 'denied' && (
+              <p className="text-xs text-[#991B1B] bg-[#FEE2E2]/60 border border-[#FCA5A5] rounded-lg p-3 leading-relaxed">
+                تم حظر الإشعارات في إعدادات المتصفح. افتح إعدادات الموقع (أيقونة القفل بجانب الرابط) وفعّل خيار «الإشعارات».
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                disabled={pushBusy || !isOnline || pushSupport !== 'SUPPORTED'}
+                onClick={() => void handleTogglePush()}
+                className={`inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-lg text-xs font-bold disabled:opacity-50 cursor-pointer ${
+                  pushSubscribed
+                    ? 'border border-[#D4D0C6] bg-white text-[#3A433E] hover:bg-[#F1EFEA]'
+                    : 'bg-[#143D2B] text-white hover:bg-[#1B4F38]'
+                }`}
+              >
+                {pushBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : pushSubscribed ? (
+                  <BellOff className="w-4 h-4" />
+                ) : (
+                  <Bell className="w-4 h-4" />
+                )}
+                <span>{pushSubscribed ? 'إيقاف الإشعارات' : 'تفعيل الإشعارات'}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={testingPush || !isOnline || pushSupport !== 'SUPPORTED'}
+                onClick={() => void handleTestPush()}
+                className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-lg border border-[#D4A44B] bg-[#FAF6EC] text-[#7A5612] text-xs font-bold hover:bg-[#F3EAD4] disabled:opacity-50 cursor-pointer"
+              >
+                {testingPush ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                <span>إرسال إشعار تجريبي</span>
+              </button>
+            </div>
           </section>
 
           {perms.isOwner && (
