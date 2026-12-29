@@ -26,6 +26,7 @@ export type AppRoute =
   | 'troops'
   | 'patrols'
   | 'patrol-roles'
+  | 'manage-structure'
   | 'meetings'
   | 'activities'
   | 'meeting-attendance'

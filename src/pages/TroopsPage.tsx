@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Loader2, Music, Plus, Users, X } from 'lucide-react';
+import { Loader2, Music, Plus, Settings2, Users, X } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import type { BootstrapPayload, ScoutStage, TroopCategory } from '../shared/types.ts';
 import {
@@ -18,6 +18,7 @@ interface TroopsPageProps {
   data: BootstrapPayload;
   isOnline: boolean;
   onSelectMember: (id: string) => void;
+  onOpenManageStructure?: () => void;
   onZoomImage: (src: string, title: string) => void;
   onRefresh: () => Promise<void>;
   onToast: (msg: string, kind?: 'success' | 'error') => void;
@@ -27,6 +28,7 @@ export function TroopsPage({
   data,
   isOnline,
   onSelectMember,
+  onOpenManageStructure,
   onZoomImage,
   onRefresh,
   onToast,
@@ -88,18 +90,30 @@ export function TroopsPage({
           </p>
         </div>
         {(perms.isOwner || perms.canManageAllTroops) && (
-          <button
-            type="button"
-            disabled={!isOnline}
-            onClick={() => {
-              setCategory(activeTab);
-              setShowCreate(true);
-            }}
-            className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-lg bg-[#143D2B] text-white text-sm font-semibold hover:bg-[#1B4F38] disabled:opacity-50 cursor-pointer shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>إضافة فرقة</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenManageStructure && (
+              <button
+                type="button"
+                onClick={onOpenManageStructure}
+                className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-lg bg-white border border-[#D4D0C6] text-[#143D2B] text-sm font-semibold hover:bg-[#F1EFEA] cursor-pointer shrink-0"
+              >
+                <Settings2 className="w-4 h-4" />
+                <span>إدارة الفرق والطلائع</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!isOnline}
+              onClick={() => {
+                setCategory(activeTab);
+                setShowCreate(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-lg bg-[#143D2B] text-white text-sm font-semibold hover:bg-[#1B4F38] disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>إضافة فرقة</span>
+            </button>
+          </div>
         )}
       </div>
 

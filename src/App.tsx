@@ -12,6 +12,7 @@ import {
   Megaphone,
   Menu,
   QrCode,
+  Settings2,
   ShieldCheck,
   User,
   Users,
@@ -41,6 +42,7 @@ import { MemberDetailPage } from './pages/MemberDetailPage.tsx';
 import { TroopsPage } from './pages/TroopsPage.tsx';
 import { PatrolsPage } from './pages/PatrolsPage.tsx';
 import { PatrolRolesPage } from './pages/PatrolRolesPage.tsx';
+import { ManageTroopsPatrolsPage } from './pages/ManageTroopsPatrolsPage.tsx';
 import { MeetingsPage } from './pages/MeetingsPage.tsx';
 import { ActivitiesPage } from './pages/ActivitiesPage.tsx';
 import { AttendanceSheetPage } from './pages/AttendanceSheetPage.tsx';
@@ -68,6 +70,7 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
   troops: 'الفرق والفريق الموسيقي',
   patrols: 'الطلائع',
   'patrol-roles': 'قيادات الطلائع',
+  'manage-structure': 'إدارة الفرق والطلائع',
   meetings: 'الاجتماعات',
   activities: 'النشاطات والإعلانات',
   'meeting-attendance': 'حضور الاجتماعات',
@@ -116,7 +119,7 @@ export default function App() {
   useEffect(() => {
     const iconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (iconEl) {
-      iconEl.href = activeLogoUrl || '/pwa-192x192.png';
+      iconEl.href = activeLogoUrl || '/pwa-192x192.png?v=4';
     }
   }, [activeLogoUrl]);
 
@@ -167,6 +170,7 @@ export default function App() {
             }
           } catch (err) {
             if (err instanceof ApiError && err.status === 401) {
+              setMemoryToken(null);
               if (active && cached) {
                 // Keep cached snapshot available only for explicit offline reopen
                 setSnapshot(null);
@@ -300,6 +304,7 @@ export default function App() {
     { route: 'troops', label: 'الفرق', icon: Flag, show: true },
     { route: 'patrols', label: 'الطلائع', icon: Compass, show: true },
     { route: 'patrol-roles', label: 'قيادات الطلائع', icon: ShieldCheck, show: perms.canManagePatrolRoles },
+    { route: 'manage-structure', label: 'إدارة الفرق والطلائع', icon: Settings2, show: perms.isOwner || perms.isFullGroupManager },
     { route: 'meetings', label: 'الاجتماعات', icon: Calendar, show: true },
     { route: 'meeting-attendance', label: 'حضور الاجتماعات', icon: CheckSquare, show: perms.canRecordAttendance },
     { route: 'activities', label: 'النشاطات والإعلانات', icon: Megaphone, show: true },
@@ -372,6 +377,7 @@ export default function App() {
             data={snapshot}
             isOnline={sync.isOnline}
             onSelectMember={(id) => navigate('member-detail', id)}
+            onOpenManageStructure={() => navigate('manage-structure')}
             onZoomImage={(src, title) => setLightbox({ src, title })}
             onRefresh={refreshBootstrap}
             onToast={showToast}
@@ -392,6 +398,15 @@ export default function App() {
       case 'patrol-roles':
         return (
           <PatrolRolesPage
+            data={snapshot}
+            isOnline={sync.isOnline}
+            onRefresh={refreshBootstrap}
+            onToast={showToast}
+          />
+        );
+      case 'manage-structure':
+        return (
+          <ManageTroopsPatrolsPage
             data={snapshot}
             isOnline={sync.isOnline}
             onRefresh={refreshBootstrap}
@@ -547,6 +562,7 @@ export default function App() {
             >
               <Menu className="w-5 h-5" />
             </button>
+            <BrandLogo src={snapshot.groupLogoUrl || groupLogoUrl} className="w-8 h-8 lg:hidden" />
             <span className="font-display text-base lg:text-lg font-bold text-[#161B18] truncate">
               {ROUTE_TITLES[route]}
             </span>

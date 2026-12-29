@@ -186,6 +186,26 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  deleteTroop: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/troops/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  deletePatrol: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/api/patrols/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  manageMemberAssignment: (payload: {
+    memberId: string;
+    action: 'ADD' | 'MOVE' | 'REMOVE' | 'UPDATE_ROLE';
+    targetTroopId: string;
+    targetPatrolId?: string | null;
+    sourceTroopId?: string | null;
+    role?: Role;
+  }) =>
+    apiRequest<{ member: PublicMember }>('/api/manage/assign-member', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   createMeeting: (payload: {
     title: string;
     scope: 'GROUP' | 'TROOP' | 'PATROL';

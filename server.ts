@@ -76,7 +76,7 @@ function setSessionCookie(req: Request, res: Response, token: string): void {
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    `Max-Age=${60 * 60 * 24 * 14}`,
+    `Max-Age=${60 * 60 * 24 * 365}`,
   ];
   if (isHttps) {
     attrs.push('Secure', 'SameSite=None', 'Partitioned');
@@ -1073,6 +1073,87 @@ app.patch('/api/troops/:id', requireAuth, async (req: AuthedRequest, res) => {
   res.json({ troop });
 });
 
+app.delete('/api/troops/:id', requireAuth, async (req: AuthedRequest, res) => {
+  const actor = req.actor!;
+  const db = getDb();
+  const troopIdx = db.troops.findIndex((t) => t.id === req.params.id);
+  if (troopIdx === -1) {
+    res.status(404).json({ error: 'الفرقة غير موجودة.' });
+    return;
+  }
+  const troop = db.troops[troopIdx];
+  const isMusic = troop.category === 'MUSIC' || !!troop.isIndependent || troop.stage === 'MUSIC';
+  if (!isOwner(actor) && !isFullGroup(actor)) {
+    res.status(403).json({ error: 'حذف الفرق متاح لمالك الفوج والإدارة العليا فقط.' });
+    return;
+  }
+  if (isMusic && !isOwner(actor)) {
+    res.status(403).json({ error: 'إدارة وحذف الفريق الموسيقي المستقل محصورة بالمالك فقط.' });
+    return;
+  }
+
+  const removedPatrolIds = new Set(db.patrols.filter((p) => p.troopId === troop.id).map((p) => p.id));
+  db.patrols = db.patrols.filter((p) => p.troopId !== troop.id);
+
+  // Detach members safely (never delete member accounts)
+  const now = new Date().toISOString();
+  for (const m of db.members) {
+    const existingList =
+      Array.isArray(m.memberships) && m.memberships.length > 0
+        ? m.memberships
+        : m.troopId
+          ? [{ troopId: m.troopId, patrolId: m.patrolId || null, role: m.role }]
+          : [];
+    const nextList = existingList.filter((a) => a.troopId !== troop.id);
+    const hadChange =
+      nextList.length !== existingList.length ||
+      m.troopId === troop.id ||
+      (m.patrolId && removedPatrolIds.has(m.patrolId));
+    if (!hadChange) continue;
+
+    m.memberships = nextList;
+    if (m.troopId === troop.id) {
+      const fallback = nextList[0];
+      m.troopId = fallback ? fallback.troopId : null;
+      m.patrolId = fallback ? fallback.patrolId : null;
+    } else if (m.patrolId && removedPatrolIds.has(m.patrolId)) {
+      m.patrolId = null;
+    }
+    if (isMusic) {
+      m.inMusicTeam = false;
+      m.musicRole = null;
+    }
+    m.updatedAt = now;
+  }
+
+  const removedMeetingIds = new Set(
+    db.meetings.filter((mt) => mt.troopId === troop.id || (mt.patrolId && removedPatrolIds.has(mt.patrolId))).map((mt) => mt.id)
+  );
+  db.meetings = db.meetings.filter((mt) => !removedMeetingIds.has(mt.id));
+  db.meetingAttendance = db.meetingAttendance.filter((r) => !removedMeetingIds.has(r.eventId));
+
+  const removedActivityIds = new Set(
+    db.activities.filter((ac) => ac.troopId === troop.id || (ac.patrolId && removedPatrolIds.has(ac.patrolId))).map((ac) => ac.id)
+  );
+  db.activities = db.activities.filter((ac) => !removedActivityIds.has(ac.id));
+  db.activityAttendance = db.activityAttendance.filter((r) => !removedActivityIds.has(r.eventId));
+
+  db.announcements = db.announcements.filter(
+    (an) => an.troopId !== troop.id && !(an.patrolId && removedPatrolIds.has(an.patrolId))
+  );
+
+  db.troops.splice(troopIdx, 1);
+  addAuditLog(
+    actor,
+    'حذف فرقة',
+    'TROOP',
+    troop.id,
+    `تم حذف ${troop.name} (${removedPatrolIds.size} طلائع) وفك ارتباط الأعضاء مع الاحتفاظ بحساباتهم.`
+  );
+  await saveDb();
+  res.json({ ok: true });
+});
+
 // ========================
 // PATROLS & ROLE ASSIGNMENTS
 // ========================
@@ -1173,6 +1254,262 @@ app.patch('/api/patrols/:id', requireAuth, async (req: AuthedRequest, res) => {
   addAuditLog(actor, 'تحديث قيادة الطليعة', 'PATROL', patrol.id, `تم تحديث بيانات وتعيينات ${patrol.name}.`);
   await saveDb();
   res.json({ patrol });
+});
+
+app.delete('/api/patrols/:id', requireAuth, async (req: AuthedRequest, res) => {
+  const actor = req.actor!;
+  const db = getDb();
+  const idx = db.patrols.findIndex((p) => p.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'الطليعة غير موجودة.' });
+    return;
+  }
+  const patrol = db.patrols[idx];
+  const troop = db.troops.find((t) => t.id === patrol.troopId);
+  if (!canManagePatrol(actor, troop, patrol.troopId)) {
+    res.status(403).json({ error: 'ليس لديك صلاحية حذف هذه الطليعة.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  for (const m of db.members) {
+    let changed = false;
+    if (m.patrolId === patrol.id) {
+      m.patrolId = null;
+      changed = true;
+    }
+    if (Array.isArray(m.memberships)) {
+      for (const a of m.memberships) {
+        if (a.patrolId === patrol.id) {
+          a.patrolId = null;
+          changed = true;
+        }
+      }
+    }
+    if (changed) m.updatedAt = now;
+  }
+
+  const removedMeetingIds = new Set(db.meetings.filter((mt) => mt.patrolId === patrol.id).map((mt) => mt.id));
+  db.meetings = db.meetings.filter((mt) => !removedMeetingIds.has(mt.id));
+  db.meetingAttendance = db.meetingAttendance.filter((r) => !removedMeetingIds.has(r.eventId));
+
+  const removedActivityIds = new Set(db.activities.filter((ac) => ac.patrolId === patrol.id).map((ac) => ac.id));
+  db.activities = db.activities.filter((ac) => !removedActivityIds.has(ac.id));
+  db.activityAttendance = db.activityAttendance.filter((r) => !removedActivityIds.has(r.eventId));
+
+  db.announcements = db.announcements.filter((an) => an.patrolId !== patrol.id);
+
+  db.patrols.splice(idx, 1);
+  addAuditLog(actor, 'حذف طليعة', 'PATROL', patrol.id, `تم حذف ${patrol.name} وفك ارتباط أعضائها مع بقائهم ضمن الفرقة.`);
+  await saveDb();
+  res.json({ ok: true });
+});
+
+// Centralized assign / move / remove / role-update endpoint for Troops & Patrols Management
+app.post('/api/manage/assign-member', requireAuth, async (req: AuthedRequest, res) => {
+  const actor = req.actor!;
+  if (!isOwner(actor) && !isFullGroup(actor)) {
+    res.status(403).json({ error: 'إدارة توزيع ونقل الأعضاء بين الفرق والطلائع محصورة بمالك الفوج والإدارة العليا فقط.' });
+    return;
+  }
+
+  const schema = z.object({
+    memberId: z.string().min(1).max(80),
+    action: z.enum(['ADD', 'MOVE', 'REMOVE', 'UPDATE_ROLE']),
+    targetTroopId: z.string().min(1).max(80),
+    targetPatrolId: z.string().nullable().optional().default(null),
+    sourceTroopId: z.string().nullable().optional().default(null),
+    role: roleEnum.optional().default('MEMBER'),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'بيانات التوزيع غير صالحة.' });
+    return;
+  }
+
+  const db = getDb();
+  const musicTroopIds = getMusicTroopIds(db);
+  const { memberId, action, targetTroopId, sourceTroopId } = parsed.data;
+  let { targetPatrolId, role } = parsed.data;
+
+  const member = db.members.find((m) => m.id === memberId && m.active && m.status !== 'DISMISSED');
+  if (!member) {
+    res.status(404).json({ error: 'العضو غير موجود أو غير نشط.' });
+    return;
+  }
+
+  const targetTroop = db.troops.find((t) => t.id === targetTroopId);
+  if (!targetTroop) {
+    res.status(404).json({ error: 'الفرقة المستهدفة غير موجودة.' });
+    return;
+  }
+
+  const effectiveSourceTroopId = action === 'MOVE' ? (sourceTroopId || member.troopId) : sourceTroopId;
+  if (
+    (musicTroopIds.has(targetTroopId) || (effectiveSourceTroopId && musicTroopIds.has(effectiveSourceTroopId))) &&
+    !isOwner(actor)
+  ) {
+    res.status(403).json({ error: 'تعديل عضويات الفريق الموسيقي المستقل محصور بالمالك فقط.' });
+    return;
+  }
+
+  if (!isOwner(actor) && member.role === 'OWNER') {
+    res.status(403).json({ error: 'لا يمكن تعديل عضويات أو صلاحيات مالك الفوج.' });
+    return;
+  }
+
+  if (!isOwner(actor) && (role === 'OWNER' || role === 'ADMIN')) {
+    res.status(403).json({ error: 'لا يمكنك منح صلاحية مالك أو مسؤول.' });
+    return;
+  }
+
+  if (targetPatrolId) {
+    const patrol = db.patrols.find((p) => p.id === targetPatrolId);
+    if (!patrol || patrol.troopId !== targetTroopId) {
+      res.status(400).json({ error: 'الطليعة المختارة لا تتبع للفرقة المستهدفة.' });
+      return;
+    }
+  }
+  if (musicTroopIds.has(targetTroopId)) {
+    targetPatrolId = null;
+  }
+
+  // Materialize memberships array from legacy fields so existing roles are preserved
+  const list =
+    Array.isArray(member.memberships) && member.memberships.length > 0
+      ? member.memberships.map((a) => ({ ...a }))
+      : member.troopId
+        ? [{ troopId: member.troopId, patrolId: member.patrolId || null, role: member.role }]
+        : [];
+
+  if (member.inMusicTeam && !list.some((a) => musicTroopIds.has(a.troopId))) {
+    const musicTroop = db.troops.find((t) => musicTroopIds.has(t.id));
+    if (musicTroop) {
+      list.push({
+        troopId: musicTroop.id,
+        patrolId: null,
+        role: member.musicRole || 'MEMBER',
+      });
+    }
+  }
+
+  const clearMemberFromTroopLeadership = (troopId: string) => {
+    const tr = db.troops.find((t) => t.id === troopId);
+    if (tr) {
+      if (tr.leaderId === member.id) tr.leaderId = null;
+      if (tr.viceLeaderId === member.id) tr.viceLeaderId = null;
+      if (tr.assistantLeaderId === member.id) tr.assistantLeaderId = null;
+      if (tr.trainerId === member.id) tr.trainerId = null;
+    }
+    for (const p of db.patrols) {
+      if (p.troopId !== troopId) continue;
+      if (p.leaderId === member.id) p.leaderId = null;
+      if (p.viceLeaderId === member.id) p.viceLeaderId = null;
+      if (p.secretaryId === member.id) p.secretaryId = null;
+      if (p.treasurerId === member.id) p.treasurerId = null;
+    }
+  };
+
+  let auditAction = 'تحديث توزيع عضو';
+  let auditDetails = '';
+
+  if (action === 'ADD') {
+    const existing = list.find((a) => a.troopId === targetTroopId);
+    if (existing) {
+      existing.patrolId = targetPatrolId;
+      existing.role = role;
+    } else {
+      list.push({ troopId: targetTroopId, patrolId: targetPatrolId, role });
+    }
+    auditAction = 'إضافة عضو إلى فرقة/طليعة';
+    auditDetails = `تم ضم ${member.fullName} إلى ${targetTroop.name}.`;
+  } else if (action === 'UPDATE_ROLE') {
+    const existing = list.find((a) => a.troopId === targetTroopId);
+    if (existing) {
+      existing.patrolId = targetPatrolId;
+      existing.role = role;
+    } else {
+      list.push({ troopId: targetTroopId, patrolId: targetPatrolId, role });
+    }
+    auditAction = 'تعديل دور/طليعة عضو';
+    auditDetails = `تم تحديث موقع/دور ${member.fullName} ضمن ${targetTroop.name}.`;
+  } else if (action === 'MOVE') {
+    const fromId = sourceTroopId || member.troopId;
+    if (fromId && fromId !== targetTroopId) {
+      const fromIdx = list.findIndex((a) => a.troopId === fromId);
+      if (fromIdx !== -1) list.splice(fromIdx, 1);
+      clearMemberFromTroopLeadership(fromId);
+    }
+    const existing = list.find((a) => a.troopId === targetTroopId);
+    if (existing) {
+      existing.patrolId = targetPatrolId;
+      existing.role = role;
+    } else {
+      list.push({ troopId: targetTroopId, patrolId: targetPatrolId, role });
+    }
+    auditAction = 'نقل عضو بين الفرق/الطلائع';
+    auditDetails = `تم نقل ${member.fullName} إلى ${targetTroop.name}.`;
+  } else if (action === 'REMOVE') {
+    const idx = list.findIndex((a) => a.troopId === targetTroopId);
+    if (idx !== -1) list.splice(idx, 1);
+    clearMemberFromTroopLeadership(targetTroopId);
+    auditAction = 'إزالة عضو من فرقة';
+    auditDetails = `تمت إزالة ${member.fullName} من ${targetTroop.name}.`;
+  }
+
+  // Sync primary legacy fields safely without stripping OWNER role
+  member.memberships = list;
+  const nonMusic = list.filter((a) => !musicTroopIds.has(a.troopId));
+  const musicEntry = list.find((a) => musicTroopIds.has(a.troopId));
+
+  if (action === 'REMOVE' && member.troopId === targetTroopId) {
+    const nextPrimary = nonMusic[0] || list[0] || null;
+    member.troopId = nextPrimary ? nextPrimary.troopId : null;
+    member.patrolId = nextPrimary ? nextPrimary.patrolId : null;
+    if (nextPrimary && !musicTroopIds.has(nextPrimary.troopId)) {
+      const nextTroop = db.troops.find((t) => t.id === nextPrimary.troopId);
+      if (nextTroop) member.stage = nextTroop.stage;
+    }
+  } else if (action === 'MOVE' && (member.troopId === sourceTroopId || !member.troopId)) {
+    member.troopId = targetTroopId;
+    member.patrolId = targetPatrolId;
+    if (!musicTroopIds.has(targetTroopId)) {
+      member.stage = targetTroop.stage;
+    }
+  } else if (member.troopId === targetTroopId && (action === 'ADD' || action === 'UPDATE_ROLE')) {
+    member.patrolId = targetPatrolId;
+    if (member.role !== 'OWNER' && member.role !== 'ADMIN') {
+      member.role = role;
+    }
+  } else if (!member.troopId && list.length > 0) {
+    const first = nonMusic[0] || list[0];
+    member.troopId = first.troopId;
+    member.patrolId = first.patrolId;
+    const firstTroop = db.troops.find((t) => t.id === first.troopId);
+    if (firstTroop) member.stage = firstTroop.stage;
+  }
+
+  if (isOwner(actor)) {
+    member.inMusicTeam = !!musicEntry;
+    member.musicRole = musicEntry ? musicEntry.role : null;
+  }
+
+  // Keep patrol officer fields synced when patrol changed within same troop
+  for (const p of db.patrols) {
+    if (p.troopId !== targetTroopId) continue;
+    const stillInPatrol = list.some((a) => a.troopId === targetTroopId && a.patrolId === p.id);
+    if (!stillInPatrol) {
+      if (p.leaderId === member.id) p.leaderId = null;
+      if (p.viceLeaderId === member.id) p.viceLeaderId = null;
+      if (p.secretaryId === member.id) p.secretaryId = null;
+      if (p.treasurerId === member.id) p.treasurerId = null;
+    }
+  }
+
+  member.updatedAt = new Date().toISOString();
+  addAuditLog(actor, auditAction, 'MEMBER', member.id, auditDetails);
+  await saveDb();
+  res.json({ member: toPublicMember(member) });
 });
 
 // ========================

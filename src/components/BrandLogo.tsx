@@ -1,4 +1,4 @@
-export const DEFAULT_GROUP_LOGO = '/src/assets/images/modariya_emblem_exact_1798456546650.jpg';
+export const DEFAULT_GROUP_LOGO = '/assets/aistudio/____________d3b2ce8b.PNG';
 
 interface BrandLogoProps {
   src?: string | null;
@@ -11,11 +11,13 @@ export function BrandLogo({
   alt = 'شعار الفوج الأول – المضرية',
   className = 'w-10 h-10',
 }: BrandLogoProps) {
+  const resolvedSrc = src || DEFAULT_GROUP_LOGO;
+  const isUploadedDefault = resolvedSrc === DEFAULT_GROUP_LOGO;
   return (
     <img
-      src={src || DEFAULT_GROUP_LOGO}
+      src={resolvedSrc}
       alt={alt}
-      className={`rounded-full object-contain bg-white border border-[#E2DFD7] shrink-0 ${className}`}
+      className={`${isUploadedDefault ? 'object-cover object-bottom' : 'object-contain'} shrink-0 ${className}`}
     />
   );
 }
