@@ -1,0 +1,626 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'habbal0947182175@gmail.com';
+    }
+
+    function hasUserLink() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/userLinks/$(request.auth.uid));
+    }
+
+    function userLinkData() {
+      return get(/databases/$(database)/documents/userLinks/$(request.auth.uid)).data;
+    }
+
+    function isActiveLinkedUser() {
+      return hasUserLink() && userLinkData().status == 'ACTIVE';
+    }
+
+    function isAdmin() {
+      return isOwner()
+        || (isActiveLinkedUser() && userLinkData().role in ['OWNER', 'ADMIN']);
+    }
+
+    function isFullGroupManager() {
+      return isOwner()
+        || (isActiveLinkedUser() && userLinkData().role in ['OWNER', 'ADMIN', 'GROUP_LEADER']);
+    }
+
+    function isLeader() {
+      return isOwner()
+        || (isActiveLinkedUser() && userLinkData().role in [
+          'OWNER',
+          'ADMIN',
+          'GROUP_LEADER',
+          'TROOP_LEADER',
+          'VICE_LEADER',
+          'ASSISTANT_LEADER',
+          'TRAINER'
+        ]);
+    }
+
+    function optStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isValidRole(role) {
+      return role in [
+        'OWNER',
+        'ADMIN',
+        'GROUP_LEADER',
+        'TROOP_LEADER',
+        'VICE_LEADER',
+        'ASSISTANT_LEADER',
+        'TRAINER',
+        'PATROL_LEADER',
+        'VICE_PATROL_LEADER',
+        'SECRETARY',
+        'TREASURER',
+        'MEMBER'
+      ];
+    }
+
+    function isValidStage(stage) {
+      return stage in [
+        'ASHBAL',
+        'ZAHRAT',
+        'FITYAN',
+        'FATAYAT',
+        'MUTAQADIM',
+        'MURSHIDAT',
+        'JAWALA',
+        'DALILAT',
+        'RUWAD',
+        'MUSIC',
+        'QADA'
+      ];
+    }
+
+    function isValidScope(scope) {
+      return scope in ['GROUP', 'TROOP', 'PATROL'];
+    }
+
+    function isValidTargetMemberIds(data) {
+      return !('targetMemberIds' in data)
+        || data.targetMemberIds == null
+        || (
+          data.targetMemberIds is list
+          && data.targetMemberIds.size() <= 50
+          && (data.targetMemberIds.size() == 0 || data.targetMemberIds[0] is string)
+        );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidGroupSettings(data) {
+      return data.keys().hasAll(['initialized', 'ownerUid', 'ownerEmail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['initialized', 'ownerUid', 'ownerEmail', 'groupLogoUrl', 'createdAt', 'updatedAt'])
+        && data.initialized is bool
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160
+        && optStr(data, 'groupLogoUrl', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserLink(data) {
+      return data.keys().hasAll(['uid', 'email', 'memberId', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'memberId', 'role', 'troopId', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && isValidId(data.memberId)
+        && isValidRole(data.role)
+        && optStr(data, 'troopId', 128)
+        && data.status in ['ACTIVE', 'DISMISSED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data) {
+      return data.keys().hasAll(['id', 'membershipNumber', 'fullName', 'role', 'stage', 'active', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'membershipNumber', 'fullName', 'role', 'troopId', 'patrolId', 'stage',
+          'phone', 'birthDate', 'joinDate', 'guardianName', 'guardianPhone', 'notes',
+          'scoutRank', 'jobTitle', 'inMusicTeam', 'musicRole', 'musicInstrument', 'musicLevel',
+          'memberships', 'photoUrl', 'email', 'linkedUid', 'active', 'status',
+          'dismissedReason', 'dismissedAt', 'dismissedBy', 'mustChangePassword',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.membershipNumber is string && data.membershipNumber.size() >= 1 && data.membershipNumber.size() <= 32
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+        && isValidRole(data.role)
+        && optStr(data, 'troopId', 128)
+        && optStr(data, 'patrolId', 128)
+        && isValidStage(data.stage)
+        && optStr(data, 'phone', 40)
+        && optStr(data, 'birthDate', 24)
+        && optStr(data, 'joinDate', 24)
+        && optStr(data, 'guardianName', 100)
+        && optStr(data, 'guardianPhone', 40)
+        && optStr(data, 'notes', 1000)
+        && optStr(data, 'scoutRank', 80)
+        && optStr(data, 'jobTitle', 100)
+        && optBool(data, 'inMusicTeam')
+        && optStr(data, 'musicRole', 40)
+        && optStr(data, 'musicInstrument', 80)
+        && optStr(data, 'musicLevel', 40)
+        && (
+          !('memberships' in data)
+          || data.memberships == null
+          || (data.memberships is list && data.memberships.size() <= 15 && (data.memberships.size() == 0 || data.memberships[0] is map))
+        )
+        && optStr(data, 'photoUrl', 500)
+        && optStr(data, 'email', 160)
+        && optStr(data, 'linkedUid', 128)
+        && data.active is bool
+        && data.status in ['ACTIVE', 'DISMISSED']
+        && optStr(data, 'dismissedReason', 500)
+        && optStr(data, 'dismissedAt', 40)
+        && optStr(data, 'dismissedBy', 128)
+        && optBool(data, 'mustChangePassword')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTroop(data) {
+      return data.keys().hasAll(['id', 'name', 'stage', 'category', 'isIndependent', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'stage', 'category', 'isIndependent',
+          'leaderId', 'viceLeaderId', 'assistantLeaderId', 'trainerId',
+          'description', 'photoUrl', 'meetingDay', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidStage(data.stage)
+        && data.category in ['SCOUT', 'MUSIC']
+        && data.isIndependent is bool
+        && optStr(data, 'leaderId', 128)
+        && optStr(data, 'viceLeaderId', 128)
+        && optStr(data, 'assistantLeaderId', 128)
+        && optStr(data, 'trainerId', 128)
+        && optStr(data, 'description', 600)
+        && optStr(data, 'photoUrl', 500)
+        && optStr(data, 'meetingDay', 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPatrol(data) {
+      return data.keys().hasAll(['id', 'troopId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'troopId', 'name', 'motto',
+          'leaderId', 'viceLeaderId', 'secretaryId', 'treasurerId',
+          'photoUrl', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.troopId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && optStr(data, 'motto', 200)
+        && optStr(data, 'leaderId', 128)
+        && optStr(data, 'viceLeaderId', 128)
+        && optStr(data, 'secretaryId', 128)
+        && optStr(data, 'treasurerId', 128)
+        && optStr(data, 'photoUrl', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMeeting(data) {
+      return data.keys().hasAll(['id', 'title', 'scope', 'date', 'startTime', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'scope', 'troopId', 'patrolId', 'date', 'startTime', 'endTime',
+          'location', 'agenda', 'notes', 'targetMemberIds', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && isValidScope(data.scope)
+        && optStr(data, 'troopId', 128)
+        && optStr(data, 'patrolId', 128)
+        && data.date is string && data.date.size() <= 24
+        && data.startTime is string && data.startTime.size() <= 16
+        && optStr(data, 'endTime', 16)
+        && optStr(data, 'location', 200)
+        && optStr(data, 'agenda', 1500)
+        && optStr(data, 'notes', 1000)
+        && isValidTargetMemberIds(data)
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'scope', 'date', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'category', 'scope', 'troopId', 'patrolId', 'date',
+          'location', 'description', 'photoUrl', 'targetMemberIds', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.category in ['CAMP', 'HIKE', 'SERVICE', 'TRAINING', 'CEREMONY', 'OTHER']
+        && isValidScope(data.scope)
+        && optStr(data, 'troopId', 128)
+        && optStr(data, 'patrolId', 128)
+        && data.date is string && data.date.size() <= 24
+        && optStr(data, 'location', 200)
+        && optStr(data, 'description', 1500)
+        && optStr(data, 'photoUrl', 500)
+        && isValidTargetMemberIds(data)
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['id', 'title', 'body', 'scope', 'priority', 'authorId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'title', 'body', 'scope', 'troopId', 'patrolId',
+          'priority', 'authorId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 2000
+        && isValidScope(data.scope)
+        && optStr(data, 'troopId', 128)
+        && optStr(data, 'patrolId', 128)
+        && data.priority in ['NORMAL', 'IMPORTANT', 'URGENT']
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data) {
+      return data.keys().hasAll(['id', 'kind', 'eventId', 'memberId', 'status', 'recordedBy', 'recordedVia', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'kind', 'eventId', 'memberId', 'status', 'excuseReason',
+          'recordedBy', 'recordedVia', 'clientUpdatedAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.kind in ['MEETING', 'ACTIVITY']
+        && isValidId(data.eventId)
+        && isValidId(data.memberId)
+        && data.status in ['PRESENT', 'ABSENT', 'EXCUSED']
+        && optStr(data, 'excuseReason', 300)
+        && data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128
+        && data.recordedVia in ['MANUAL', 'QR']
+        && optStr(data, 'clientUpdatedAt', 40)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransfer(data) {
+      return data.keys().hasAll(['id', 'memberId', 'fromStage', 'toStage', 'reason', 'effectiveDate', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'memberId', 'fromStage', 'toStage', 'fromTroopId', 'toTroopId',
+          'fromPatrolId', 'toPatrolId', 'reason', 'effectiveDate', 'recordedBy', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.memberId)
+        && data.fromStage is string && data.fromStage.size() <= 32
+        && data.toStage is string && data.toStage.size() <= 32
+        && optStr(data, 'fromTroopId', 128)
+        && optStr(data, 'toTroopId', 128)
+        && optStr(data, 'fromPatrolId', 128)
+        && optStr(data, 'toPatrolId', 128)
+        && data.reason is string && data.reason.size() <= 400
+        && data.effectiveDate is string && data.effectiveDate.size() <= 24
+        && data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorId', 'actorName', 'actorRole', 'action', 'targetType', 'details', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'actorId', 'actorName', 'actorRole', 'action', 'targetType', 'targetId', 'details', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.actorRole is string && data.actorRole.size() <= 40
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 160
+        && data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 40
+        && optStr(data, 'targetId', 128)
+        && data.details is string && data.details.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Startup connection test doc (explicitly closed)
+    match /test/connection {
+      allow read, write: if false;
+    }
+
+    // Group initialization & official branding
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && (isOwner() || isActiveLinkedUser());
+      allow list: if false;
+      allow create: if isValidId(settingId)
+        && isOwner()
+        && isValidGroupSettings(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().ownerEmail == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isOwner()
+        && isValidGroupSettings(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['initialized', 'groupLogoUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Maps verified Firebase Auth UID to member ID & role
+    match /userLinks/{uid} {
+      allow get: if isValidId(uid) && (isOwner() || isAdmin() || (isVerifiedUser() && request.auth.uid == uid));
+      allow list: if isOwner() || isAdmin();
+      allow create: if isValidId(uid)
+        && isValidUserLink(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isOwner()
+          || (isAdmin() && incoming().role != 'OWNER')
+        );
+      allow update: if isValidId(uid)
+        && isValidUserLink(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner()
+          || (isAdmin() && existing().role != 'OWNER' && incoming().role != 'OWNER')
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'memberId', 'role', 'troopId', 'status', 'updatedAt']);
+      allow delete: if isValidId(uid) && isOwner() && existing().role != 'OWNER';
+    }
+
+    // Scout Members (PII strictly restricted to Owner/Admin/Leaders or self)
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && (
+        isOwner()
+        || isLeader()
+        || (isActiveLinkedUser() && existing().linkedUid == request.auth.uid)
+      );
+      allow list: if isOwner() || isLeader() || (isActiveLinkedUser() && existing().linkedUid == request.auth.uid);
+      allow create: if isValidId(memberId)
+        && isValidMember(incoming())
+        && incoming().id == memberId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isOwner()
+          || (isAdmin() && incoming().role != 'OWNER')
+          || (isFullGroupManager() && !(incoming().role in ['OWNER', 'ADMIN']) && incoming().stage != 'MUSIC')
+        );
+      allow update: if isValidId(memberId)
+        && isValidMember(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner()
+          || (
+            isAdmin()
+            && existing().role != 'OWNER'
+            && incoming().role != 'OWNER'
+          )
+          || (
+            isFullGroupManager()
+            && existing().stage != 'MUSIC'
+            && incoming().stage != 'MUSIC'
+            && existing().role != 'OWNER'
+            && existing().role != 'ADMIN'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'troopId', 'patrolId', 'stage', 'phone', 'birthDate', 'joinDate',
+              'guardianName', 'guardianPhone', 'notes', 'scoutRank', 'jobTitle',
+              'memberships', 'photoUrl', 'active', 'status', 'dismissedReason', 'dismissedAt', 'dismissedBy', 'updatedAt'
+            ])
+          )
+          || (
+            isActiveLinkedUser()
+            && existing().linkedUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['phone', 'photoUrl', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(memberId) && isAdmin() && existing().role != 'OWNER';
+    }
+
+    // Scout Troops + Independent Music Team
+    match /troops/{troopId} {
+      allow get: if isValidId(troopId) && (isOwner() || isActiveLinkedUser());
+      allow list: if isOwner() || isActiveLinkedUser();
+      allow create: if isValidId(troopId)
+        && isValidTroop(incoming())
+        && incoming().id == troopId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || (isFullGroupManager() && incoming().category != 'MUSIC'));
+      allow update: if isValidId(troopId)
+        && isValidTroop(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isOwner()
+          || (isFullGroupManager() && existing().category != 'MUSIC' && incoming().category != 'MUSIC')
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'stage', 'category', 'isIndependent', 'leaderId', 'viceLeaderId',
+          'assistantLeaderId', 'trainerId', 'description', 'photoUrl', 'meetingDay', 'updatedAt'
+        ]);
+      allow delete: if isValidId(troopId) && (isOwner() || (isFullGroupManager() && existing().category != 'MUSIC'));
+    }
+
+    // Patrols (must reference an existing Troop on create)
+    match /patrols/{patrolId} {
+      allow get: if isValidId(patrolId) && (isOwner() || isActiveLinkedUser());
+      allow list: if isOwner() || isActiveLinkedUser();
+      allow create: if isValidId(patrolId)
+        && isValidPatrol(incoming())
+        && incoming().id == patrolId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/troops/$(incoming().troopId))
+        && (isOwner() || isFullGroupManager());
+      allow update: if isValidId(patrolId)
+        && isValidPatrol(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isOwner() || isFullGroupManager())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'troopId', 'name', 'motto', 'leaderId', 'viceLeaderId',
+          'secretaryId', 'treasurerId', 'photoUrl', 'updatedAt'
+        ]);
+      allow delete: if isValidId(patrolId) && (isOwner() || isFullGroupManager());
+    }
+
+    // Meetings
+    match /meetings/{meetingId} {
+      allow get: if isValidId(meetingId) && (isOwner() || isActiveLinkedUser());
+      allow list: if isOwner() || isActiveLinkedUser();
+      allow create: if isValidId(meetingId)
+        && isValidMeeting(incoming())
+        && incoming().id == meetingId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || isLeader());
+      allow update: if isValidId(meetingId)
+        && isValidMeeting(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isOwner() || isLeader())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'scope', 'troopId', 'patrolId', 'date', 'startTime', 'endTime',
+          'location', 'agenda', 'notes', 'targetMemberIds', 'updatedAt'
+        ]);
+      allow delete: if isValidId(meetingId) && (isOwner() || isFullGroupManager());
+    }
+
+    // Activities
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && (isOwner() || isActiveLinkedUser());
+      allow list: if isOwner() || isActiveLinkedUser();
+      allow create: if isValidId(activityId)
+        && isValidActivity(incoming())
+        && incoming().id == activityId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || isLeader());
+      allow update: if isValidId(activityId)
+        && isValidActivity(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isOwner() || isLeader())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'scope', 'troopId', 'patrolId', 'date',
+          'location', 'description', 'photoUrl', 'targetMemberIds', 'updatedAt'
+        ]);
+      allow delete: if isValidId(activityId) && (isOwner() || isFullGroupManager());
+    }
+
+    // Announcements
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (isOwner() || isActiveLinkedUser());
+      allow list: if isOwner() || isActiveLinkedUser();
+      allow create: if isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().id == announcementId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || isLeader());
+      allow update: if isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isOwner() || isFullGroupManager())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'body', 'scope', 'troopId', 'patrolId', 'priority', 'updatedAt'
+        ]);
+      allow delete: if isValidId(announcementId) && (isOwner() || isFullGroupManager());
+    }
+
+    // Attendance records (meetings & activities)
+    match /attendance/{recordId} {
+      allow get: if isValidId(recordId) && (isOwner() || isLeader());
+      allow list: if isOwner() || isLeader();
+      allow create: if isValidId(recordId)
+        && isValidAttendance(incoming())
+        && incoming().id == recordId
+        && incoming().updatedAt == request.time
+        && (isOwner() || isLeader());
+      allow update: if isValidId(recordId)
+        && isValidAttendance(incoming())
+        && incoming().id == existing().id
+        && incoming().kind == existing().kind
+        && incoming().eventId == existing().eventId
+        && incoming().memberId == existing().memberId
+        && incoming().updatedAt == request.time
+        && (isOwner() || isLeader())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'excuseReason', 'recordedBy', 'recordedVia', 'clientUpdatedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recordId) && (isOwner() || isAdmin());
+    }
+
+    // Transfers (append-only except admin cleanup)
+    match /transfers/{transferId} {
+      allow get: if isValidId(transferId) && (isOwner() || isLeader());
+      allow list: if isOwner() || isLeader();
+      allow create: if isValidId(transferId)
+        && isValidTransfer(incoming())
+        && incoming().id == transferId
+        && incoming().createdAt == request.time
+        && (isOwner() || isFullGroupManager());
+      allow update: if false;
+      allow delete: if isValidId(transferId) && isOwner();
+    }
+
+    // Audit Logs (strictly append-only, Owner/Admin read only)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && (isOwner() || isAdmin());
+      allow list: if isOwner() || isAdmin();
+      allow create: if isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time
+        && (isOwner() || isLeader());
+      allow update, delete: if false;
+    }
+  }
+}

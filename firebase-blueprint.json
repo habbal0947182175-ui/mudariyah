@@ -1,0 +1,290 @@
+{
+  "entities": {
+    "GroupSettings": {
+      "title": "GroupSettings",
+      "description": "Group initialization sentinel and official branding metadata.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "groupLogoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["initialized", "ownerUid", "ownerEmail", "createdAt", "updatedAt"]
+    },
+    "UserLink": {
+      "title": "UserLink",
+      "description": "Maps a verified Firebase Auth UID to a scout group member record and role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": {
+          "type": "string",
+          "enum": ["OWNER", "ADMIN", "GROUP_LEADER", "TROOP_LEADER", "VICE_LEADER", "ASSISTANT_LEADER", "TRAINER", "PATROL_LEADER", "VICE_PATROL_LEADER", "SECRETARY", "TREASURER", "MEMBER"]
+        },
+        "troopId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["ACTIVE", "DISMISSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "memberId", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Scout group member profile and role assignments (PII protected to authorized staff or self).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "membershipNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "role": {
+          "type": "string",
+          "enum": ["OWNER", "ADMIN", "GROUP_LEADER", "TROOP_LEADER", "VICE_LEADER", "ASSISTANT_LEADER", "TRAINER", "PATROL_LEADER", "VICE_PATROL_LEADER", "SECRETARY", "TREASURER", "MEMBER"]
+        },
+        "troopId": { "type": "string", "maxLength": 128 },
+        "patrolId": { "type": "string", "maxLength": 128 },
+        "stage": {
+          "type": "string",
+          "enum": ["ASHBAL", "ZAHRAT", "FITYAN", "FATAYAT", "MUTAQADIM", "MURSHIDAT", "JAWALA", "DALILAT", "RUWAD", "MUSIC", "QADA"]
+        },
+        "phone": { "type": "string", "maxLength": 40 },
+        "birthDate": { "type": "string", "maxLength": 24 },
+        "joinDate": { "type": "string", "maxLength": 24 },
+        "guardianName": { "type": "string", "maxLength": 100 },
+        "guardianPhone": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "scoutRank": { "type": "string", "maxLength": 80 },
+        "jobTitle": { "type": "string", "maxLength": 100 },
+        "inMusicTeam": { "type": "boolean" },
+        "musicRole": { "type": "string", "maxLength": 40 },
+        "musicInstrument": { "type": "string", "maxLength": 80 },
+        "musicLevel": { "type": "string", "maxLength": 40 },
+        "memberships": { "type": "array" },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "email": { "type": "string", "maxLength": 160 },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "DISMISSED"] },
+        "dismissedReason": { "type": "string", "maxLength": 500 },
+        "dismissedAt": { "type": "string", "maxLength": 40 },
+        "dismissedBy": { "type": "string", "maxLength": 128 },
+        "mustChangePassword": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "membershipNumber", "fullName", "role", "stage", "active", "status", "createdAt", "updatedAt"]
+    },
+    "Troop": {
+      "title": "Troop",
+      "description": "Scout troop or independent music team.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "stage": {
+          "type": "string",
+          "enum": ["ASHBAL", "ZAHRAT", "FITYAN", "FATAYAT", "MUTAQADIM", "MURSHIDAT", "JAWALA", "DALILAT", "RUWAD", "MUSIC", "QADA"]
+        },
+        "category": { "type": "string", "enum": ["SCOUT", "MUSIC"] },
+        "isIndependent": { "type": "boolean" },
+        "leaderId": { "type": "string", "maxLength": 128 },
+        "viceLeaderId": { "type": "string", "maxLength": 128 },
+        "assistantLeaderId": { "type": "string", "maxLength": 128 },
+        "trainerId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 600 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "meetingDay": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "stage", "category", "isIndependent", "createdAt", "updatedAt"]
+    },
+    "Patrol": {
+      "title": "Patrol",
+      "description": "Patrol belonging to a troop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "troopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "motto": { "type": "string", "maxLength": 200 },
+        "leaderId": { "type": "string", "maxLength": 128 },
+        "viceLeaderId": { "type": "string", "maxLength": 128 },
+        "secretaryId": { "type": "string", "maxLength": 128 },
+        "treasurerId": { "type": "string", "maxLength": 128 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "troopId", "name", "createdAt", "updatedAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Scheduled meeting scoped to group, troop, patrol, or targeted members.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "scope": { "type": "string", "enum": ["GROUP", "TROOP", "PATROL"] },
+        "troopId": { "type": "string", "maxLength": 128 },
+        "patrolId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 24 },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "endTime": { "type": "string", "maxLength": 16 },
+        "location": { "type": "string", "maxLength": 200 },
+        "agenda": { "type": "string", "maxLength": 1500 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "targetMemberIds": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "scope", "date", "startTime", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Activity": {
+      "title": "Activity",
+      "description": "Scout activity or camp scoped to group, troop, patrol, or targeted members.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["CAMP", "HIKE", "SERVICE", "TRAINING", "CEREMONY", "OTHER"] },
+        "scope": { "type": "string", "enum": ["GROUP", "TROOP", "PATROL"] },
+        "troopId": { "type": "string", "maxLength": 128 },
+        "patrolId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 24 },
+        "location": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "targetMemberIds": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "scope", "date", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Group, troop, or patrol announcement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 2000 },
+        "scope": { "type": "string", "enum": ["GROUP", "TROOP", "PATROL"] },
+        "troopId": { "type": "string", "maxLength": 128 },
+        "patrolId": { "type": "string", "maxLength": 128 },
+        "priority": { "type": "string", "enum": ["NORMAL", "IMPORTANT", "URGENT"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "body", "scope", "priority", "authorId", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Attendance entry for a meeting or activity.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["MEETING", "ACTIVITY"] },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["PRESENT", "ABSENT", "EXCUSED"] },
+        "excuseReason": { "type": "string", "maxLength": 300 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recordedVia": { "type": "string", "enum": ["MANUAL", "QR"] },
+        "clientUpdatedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "eventId", "memberId", "status", "recordedBy", "recordedVia", "updatedAt"]
+    },
+    "TransferRecord": {
+      "title": "TransferRecord",
+      "description": "Member transfer between scout stages, troops, or patrols.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromStage": { "type": "string", "maxLength": 32 },
+        "toStage": { "type": "string", "maxLength": 32 },
+        "fromTroopId": { "type": "string", "maxLength": 128 },
+        "toTroopId": { "type": "string", "maxLength": 128 },
+        "fromPatrolId": { "type": "string", "maxLength": 128 },
+        "toPatrolId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "effectiveDate": { "type": "string", "maxLength": 24 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "memberId", "fromStage", "toStage", "reason", "effectiveDate", "recordedBy", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only security and operations audit log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorName", "actorRole", "action", "targetType", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/GroupSettings" },
+      "description": "Group initialization sentinel and branding configuration."
+    },
+    "/userLinks/{uid}": {
+      "schema": { "$ref": "#/entities/UserLink" },
+      "description": "Maps verified Firebase Auth UIDs to member IDs and RBAC roles."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Scout group members directory and profiles."
+    },
+    "/troops/{troopId}": {
+      "schema": { "$ref": "#/entities/Troop" },
+      "description": "Scout troops and the independent music team."
+    },
+    "/patrols/{patrolId}": {
+      "schema": { "$ref": "#/entities/Patrol" },
+      "description": "Patrols linked to parent troops."
+    },
+    "/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/Meeting" },
+      "description": "Scheduled meetings."
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/Activity" },
+      "description": "Scout activities and camps."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Announcements board."
+    },
+    "/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Attendance records for meetings and activities."
+    },
+    "/transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/TransferRecord" },
+      "description": "Member transfer history."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail."
+    }
+  }
+}

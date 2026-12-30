@@ -15,6 +15,32 @@ import type {
   TroopCategory,
 } from '../shared/types.ts';
 
+import {
+  cloudBootstrap,
+  cloudCreateActivity,
+  cloudCreateAnnouncement,
+  cloudCreateMeeting,
+  cloudCreateMember,
+  cloudCreatePatrol,
+  cloudCreateTransfer,
+  cloudCreateTroop,
+  cloudDeleteAnnouncement,
+  cloudDeleteMeeting,
+  cloudDeleteMember,
+  cloudDeletePatrol,
+  cloudDeleteTroop,
+  cloudDismissMember,
+  cloudGetAuditLogs,
+  cloudManageMemberAssignment,
+  cloudReinstateMember,
+  cloudSyncAttendance,
+  cloudUpdateGroupLogo,
+  cloudUpdateMember,
+  cloudUpdatePatrol,
+  cloudUpdateTroop,
+  isCloudSessionActive,
+} from './firestoreStore.ts';
+
 let inMemoryToken: string | null = null;
 
 export function setMemoryToken(token: string | null): void {
@@ -95,25 +121,45 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
-  bootstrap: () => apiRequest<BootstrapPayload>('/api/bootstrap'),
+  bootstrap: () =>
+    isCloudSessionActive()
+      ? cloudBootstrap()
+      : apiRequest<BootstrapPayload>('/api/bootstrap'),
   uploadPhoto: (payload: {
     targetType: 'MEMBER' | 'TROOP' | 'PATROL' | 'ACTIVITY';
     targetId: string;
     dataUrl: string;
-  }) =>
-    apiRequest<{ photoUrl: string }>('/api/uploads', {
+  }) => {
+    if (isCloudSessionActive()) {
+      return Promise.reject(
+        new Error('رفع الصور المباشر متاح عبر الجلسة المحلية أو باستخدام روابط HTTPS آمنة في وضع السحابة.')
+      );
+    }
+    return apiRequest<{ photoUrl: string }>('/api/uploads', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
-  uploadGroupLogo: (dataUrl: string) =>
-    apiRequest<{ groupLogoUrl: string }>('/api/group/logo', {
+    });
+  },
+  uploadGroupLogo: (dataUrl: string) => {
+    if (isCloudSessionActive()) {
+      return Promise.reject(
+        new Error('في الوضع السحابي يُعتمد الشعار الرسمي المثبّت في التطبيق تلقائياً.')
+      );
+    }
+    return apiRequest<{ groupLogoUrl: string }>('/api/group/logo', {
       method: 'POST',
       body: JSON.stringify({ dataUrl }),
-    }),
-  resetGroupLogo: () =>
-    apiRequest<{ ok: boolean; groupLogoUrl: null }>('/api/group/logo', {
+    });
+  },
+  resetGroupLogo: async () => {
+    if (isCloudSessionActive()) {
+      await cloudUpdateGroupLogo(null);
+      return { ok: true, groupLogoUrl: null };
+    }
+    return apiRequest<{ ok: boolean; groupLogoUrl: null }>('/api/group/logo', {
       method: 'DELETE',
-    }),
+    });
+  },
   createMember: (payload: {
     membershipNumber: string;
     fullName: string;
@@ -129,33 +175,49 @@ export const api = {
     guardianPhone?: string;
     notes?: string;
   }) =>
-    apiRequest<{ member: PublicMember }>('/api/members', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudCreateMember(payload)
+      : apiRequest<{ member: PublicMember }>('/api/members', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
   updateMember: (id: string, payload: Partial<PublicMember>) =>
-    apiRequest<{ member: PublicMember }>(`/api/members/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudUpdateMember(id, payload)
+      : apiRequest<{ member: PublicMember }>(`/api/members/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }),
   dismissMember: (id: string, reason: string) =>
-    apiRequest<{ ok: boolean; member: PublicMember }>(`/api/members/${encodeURIComponent(id)}/dismiss`, {
-      method: 'POST',
-      body: JSON.stringify({ reason }),
-    }),
+    isCloudSessionActive()
+      ? cloudDismissMember(id, reason)
+      : apiRequest<{ ok: boolean; member: PublicMember }>(`/api/members/${encodeURIComponent(id)}/dismiss`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        }),
   reinstateMember: (id: string) =>
-    apiRequest<{ ok: boolean; member: PublicMember }>(`/api/members/${encodeURIComponent(id)}/reinstate`, {
-      method: 'POST',
-    }),
-  resetMemberPassword: (id: string, newPassword: string) =>
-    apiRequest<{ ok: boolean }>(`/api/members/${encodeURIComponent(id)}/reset-password`, {
+    isCloudSessionActive()
+      ? cloudReinstateMember(id)
+      : apiRequest<{ ok: boolean; member: PublicMember }>(`/api/members/${encodeURIComponent(id)}/reinstate`, {
+          method: 'POST',
+        }),
+  resetMemberPassword: (id: string, newPassword: string) => {
+    if (isCloudSessionActive()) {
+      return Promise.reject(
+        new Error('في وضع السحابة تتم إدارة الحساب وكلمة المرور بأمان مباشرة عبر Google.')
+      );
+    }
+    return apiRequest<{ ok: boolean }>(`/api/members/${encodeURIComponent(id)}/reset-password`, {
       method: 'POST',
       body: JSON.stringify({ newPassword }),
-    }),
+    });
+  },
   deleteMember: (id: string) =>
-    apiRequest<{ ok: boolean }>(`/api/members/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
+    isCloudSessionActive()
+      ? cloudDeleteMember(id)
+      : apiRequest<{ ok: boolean }>(`/api/members/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        }),
   createTroop: (payload: {
     name: string;
     stage: ScoutStage;
@@ -167,33 +229,45 @@ export const api = {
     description?: string;
     meetingDay?: string;
   }) =>
-    apiRequest<{ troop: Troop }>('/api/troops', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudCreateTroop(payload)
+      : apiRequest<{ troop: Troop }>('/api/troops', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
   updateTroop: (id: string, payload: Partial<Troop>) =>
-    apiRequest<{ troop: Troop }>(`/api/troops/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudUpdateTroop(id, payload)
+      : apiRequest<{ troop: Troop }>(`/api/troops/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }),
   createPatrol: (payload: { troopId: string; name: string; motto?: string }) =>
-    apiRequest<{ patrol: Patrol }>('/api/patrols', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudCreatePatrol(payload)
+      : apiRequest<{ patrol: Patrol }>('/api/patrols', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
   updatePatrol: (id: string, payload: Partial<Patrol>) =>
-    apiRequest<{ patrol: Patrol }>(`/api/patrols/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudUpdatePatrol(id, payload)
+      : apiRequest<{ patrol: Patrol }>(`/api/patrols/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        }),
   deleteTroop: (id: string) =>
-    apiRequest<{ ok: boolean }>(`/api/troops/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
+    isCloudSessionActive()
+      ? cloudDeleteTroop(id)
+      : apiRequest<{ ok: boolean }>(`/api/troops/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        }),
   deletePatrol: (id: string) =>
-    apiRequest<{ ok: boolean }>(`/api/patrols/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
+    isCloudSessionActive()
+      ? cloudDeletePatrol(id)
+      : apiRequest<{ ok: boolean }>(`/api/patrols/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        }),
   manageMemberAssignment: (payload: {
     memberId: string;
     action: 'ADD' | 'MOVE' | 'REMOVE' | 'UPDATE_ROLE';
@@ -202,10 +276,12 @@ export const api = {
     sourceTroopId?: string | null;
     role?: Role;
   }) =>
-    apiRequest<{ member: PublicMember }>('/api/manage/assign-member', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudManageMemberAssignment(payload)
+      : apiRequest<{ member: PublicMember }>('/api/manage/assign-member', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
   createMeeting: (payload: {
     title: string;
     scope: 'GROUP' | 'TROOP' | 'PATROL';
@@ -219,14 +295,18 @@ export const api = {
     agenda?: string;
     notes?: string;
   }) =>
-    apiRequest<{ meeting: Meeting }>('/api/meetings', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudCreateMeeting(payload)
+      : apiRequest<{ meeting: Meeting }>('/api/meetings', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
   deleteMeeting: (id: string) =>
-    apiRequest<{ ok: boolean }>(`/api/meetings/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
+    isCloudSessionActive()
+      ? cloudDeleteMeeting(id)
+      : apiRequest<{ ok: boolean }>(`/api/meetings/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        }),
   createActivity: (payload: {
     title: string;
     category: Activity['category'];
@@ -238,10 +318,12 @@ export const api = {
     location?: string;
     description?: string;
   }) =>
-    apiRequest<{ activity: Activity }>('/api/activities', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudCreateActivity(payload)
+      : apiRequest<{ activity: Activity }>('/api/activities', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
   createAnnouncement: (payload: {
     title: string;
     body: string;
@@ -250,19 +332,25 @@ export const api = {
     patrolId?: string | null;
     priority: Announcement['priority'];
   }) =>
-    apiRequest<{ announcement: Announcement }>('/api/announcements', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+    isCloudSessionActive()
+      ? cloudCreateAnnouncement(payload)
+      : apiRequest<{ announcement: Announcement }>('/api/announcements', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
   deleteAnnouncement: (id: string) =>
-    apiRequest<{ ok: boolean }>(`/api/announcements/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
+    isCloudSessionActive()
+      ? cloudDeleteAnnouncement(id)
+      : apiRequest<{ ok: boolean }>(`/api/announcements/${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        }),
   syncAttendance: (items: SyncAttendanceItem[]) =>
-    apiRequest<{ results: SyncAttendanceResultItem[]; syncedAt: string }>('/api/sync/attendance', {
-      method: 'POST',
-      body: JSON.stringify({ items }),
-    }),
+    isCloudSessionActive()
+      ? cloudSyncAttendance(items)
+      : apiRequest<{ results: SyncAttendanceResultItem[]; syncedAt: string }>('/api/sync/attendance', {
+          method: 'POST',
+          body: JSON.stringify({ items }),
+        }),
   createTransfer: (payload: {
     memberId: string;
     toStage: ScoutStage;
@@ -271,11 +359,16 @@ export const api = {
     reason: string;
     effectiveDate: string;
   }) =>
-    apiRequest<{ transfer: TransferRecord; member: PublicMember }>('/api/transfers', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  getAuditLogs: () => apiRequest<{ logs: AuditLog[] }>('/api/audit-logs'),
+    isCloudSessionActive()
+      ? cloudCreateTransfer(payload)
+      : apiRequest<{ transfer: TransferRecord; member: PublicMember }>('/api/transfers', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+  getAuditLogs: () =>
+    isCloudSessionActive()
+      ? cloudGetAuditLogs()
+      : apiRequest<{ logs: AuditLog[] }>('/api/audit-logs'),
   getPushPublicKey: () =>
     apiRequest<{ publicKey: string; subscribedCount: number }>('/api/push/public-key'),
   subscribePush: (payload: { endpoint: string; keys: { p256dh: string; auth: string } }) =>

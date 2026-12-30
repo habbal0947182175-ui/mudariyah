@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, BellOff, KeyRound, Loader2, LogOut, RotateCcw, Send, Shield, Upload } from 'lucide-react';
+import { Bell, BellOff, Cloud, KeyRound, Loader2, LogOut, RotateCcw, Send, Shield, Upload } from 'lucide-react';
 import { api } from '../lib/api.ts';
+import { isCloudSessionActive } from '../lib/firestoreStore.ts';
 import {
   getCurrentPushSubscription,
   getNotificationPermission,
@@ -98,6 +99,31 @@ export function ProfilePage({
     }
     setTestingPush(true);
     try {
+      if (isCloudSessionActive()) {
+        const perm =
+          typeof Notification !== 'undefined' && Notification.permission === 'default'
+            ? await Notification.requestPermission()
+            : getNotificationPermission();
+        setNotifPermission(perm);
+        if (perm !== 'granted') {
+          onToast('يرجى السماح بالإشعارات أولاً لتجربتها.', 'error');
+          return;
+        }
+        const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.ready : null;
+        if (reg && typeof reg.showNotification === 'function') {
+          await reg.showNotification('إشعار تجريبي — الفوج الأول المضرية', {
+            body: `مرحباً ${user.fullName}! إشعارات النظام تعمل على جهازك.`,
+            icon: '/pwa-192x192.png?v=4',
+            badge: '/pwa-192x192.png?v=4',
+            dir: 'rtl',
+            lang: 'ar',
+          });
+          setPushSubscribed(true);
+          onToast('تم إرسال الإشعار التجريبي على هذا الجهاز بنجاح.');
+          return;
+        }
+        throw new Error('المتصفح لا يدعم إشعارات Service Worker.');
+      }
       if (!pushSubscribed) {
         const subRes = await subscribeToWebPush(true);
         setNotifPermission(subRes.permission);
@@ -309,6 +335,19 @@ export function ProfilePage({
             </dl>
           </section>
 
+          {isCloudSessionActive() ? (
+            <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6 space-y-2.5">
+              <div className="flex items-center gap-2 text-[#143D2B]">
+                <Cloud className="w-4 h-4" />
+                <h3 className="font-display text-base font-bold text-[#161B18]">
+                  حساب سحابي دائم ومحمي
+                </h3>
+              </div>
+              <p className="text-xs text-[#515A55] leading-relaxed">
+                أنت مسجّل الدخول عبر حساب Google الموثّق. جميع الأعضاء والفرق والطلائع والبيانات محفوظة بشكل دائم في قاعدة البيانات السحابية ولا تُفقد عند إعادة تشغيل الخادم أو تحديث التطبيق.
+              </p>
+            </section>
+          ) : (
           <section className="bg-white border border-[#E2DFD7] rounded-2xl p-6">
             <div className="flex items-center gap-2 pb-4 border-b border-[#E2DFD7]">
               <KeyRound className="w-4 h-4 text-[#143D2B]" />
@@ -368,6 +407,7 @@ export function ProfilePage({
               )}
             </form>
           </section>
+          )}
         </div>
 
         <div className="lg:col-span-5 space-y-6">

@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Loader2, Lock, ShieldCheck, UserCheck, WifiOff } from 'lucide-react';
+import { ChevronDown, Cloud, Eye, EyeOff, Loader2, Lock, ShieldCheck, UserCheck, WifiOff } from 'lucide-react';
 import { api, setMemoryToken } from '../lib/api.ts';
+import { OWNER_EMAIL, signInWithGoogle } from '../lib/firebase.ts';
+import { cloudBootstrap } from '../lib/firestoreStore.ts';
 import type { PublicMember } from '../shared/types.ts';
 import { PWAInstallButton } from '../components/PWAInstallModal.tsx';
 import { BrandLogo } from '../components/BrandLogo.tsx';
@@ -34,8 +36,35 @@ export function LoginPage({
   const [ownerPassword, setOwnerPassword] = useState('');
   const [memberTempPassword, setMemberTempPassword] = useState('');
 
+  const [showLocalForm, setShowLocalForm] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  const handleGoogleSignIn = async () => {
+    setError('');
+    if (!isOnline) {
+      setError('تسجيل الدخول بحساب Google يتطلب اتصالاً بالإنترنت.');
+      return;
+    }
+    setGoogleBusy(true);
+    try {
+      await signInWithGoogle();
+      const fresh = await cloudBootstrap();
+      await onAuthenticated(fresh.user);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('popup-closed-by-user')) {
+        setError('تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.');
+      } else if (msg.includes('غير مربوط')) {
+        setError(msg);
+      } else {
+        setError(msg || 'تعذر تسجيل الدخول بحساب Google.');
+      }
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,12 +149,63 @@ export function LoginPage({
             </div>
           )}
 
-          {!ownerClaimed ? (
+          {/* Primary Permanent Cloud Sign-In (Firebase Auth + Firestore) */}
+          <div className="mb-6">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#143D2B] mb-2">
+              <Cloud className="w-3.5 h-3.5" />
+              <span>حفظ دائم في السحابة (لا يُفقد عند التحديث أو إعادة التشغيل)</span>
+            </p>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#161B18] leading-snug">
+              تسجيل الدخول الدائم
+            </h1>
+            <p className="text-sm text-[#515A55] mt-2 leading-relaxed">
+              سجّل الدخول بحساب Google (<span className="font-mono-num" dir="ltr">{OWNER_EMAIL}</span>) للوصول الدائم بصلاحيات مالك الفوج. جميع الأعضاء والفرق والطلائع والبيانات محفوظة بشكل دائم في قاعدة البيانات السحابية.
+            </p>
+
+            {error && !showLocalForm && (
+              <p className="mt-4 text-xs font-medium text-[#B91C1C] bg-[#FEE2E2]/70 border border-[#FCA5A5] rounded-lg px-3 py-2.5">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="button"
+              disabled={googleBusy || !isOnline}
+              onClick={() => void handleGoogleSignIn()}
+              className="mt-5 w-full min-h-[48px] rounded-xl bg-[#143D2B] text-white text-sm font-bold hover:bg-[#1B4F38] disabled:opacity-60 flex items-center justify-center gap-2.5 transition-colors shadow-xs cursor-pointer"
+            >
+              {googleBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#FFFFFF" d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z" />
+                </svg>
+              )}
+              <span>{googleBusy ? 'جارٍ تسجيل الدخول ومزامنة الفوج...' : 'دخول دائم عبر Google'}</span>
+            </button>
+          </div>
+
+          {/* Collapsible Local Membership-Number Option */}
+          <div className="border-t border-[#E2DFD7] pt-4">
+            <button
+              type="button"
+              onClick={() => { setShowLocalForm((v) => !v); setError(''); }}
+              className="w-full flex items-center justify-between gap-2 text-xs font-semibold text-[#515A55] hover:text-[#143D2B] py-1 cursor-pointer"
+            >
+              <span>خيار بديل: دخول/تأسيس محلي برقم العضوية</span>
+              <ChevronDown className={`w-4 h-4 transition-transform ${showLocalForm ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+
+          {showLocalForm && (!ownerClaimed ? (
             <>
-              <p className="text-xs font-semibold text-[#B8862D] mb-2">الإعداد الأول للنظام المستقل</p>
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#161B18] leading-snug">
-                تأسيس حساب مالك الفوج
-              </h1>
+              <p className="text-[11px] font-medium text-[#92400E] bg-[#FEF3C7] border border-[#F59E0B]/40 rounded-lg p-2.5 mt-3 mb-2">
+                ملاحظة: التخزين المحلي يُعاد ضبطه عند تحديث الحاوية. يُنصح باستخدام «دخول دائم عبر Google» أعلاه للحفظ الدائم.
+              </p>
+              <p className="text-xs font-semibold text-[#B8862D] mb-2">الإعداد الأول المحلي</p>
+              <h2 className="font-display text-xl font-extrabold text-[#161B18] leading-snug">
+                تأسيس حساب مالك الفوج (محلي)
+              </h2>
               <p className="text-sm text-[#515A55] mt-2 leading-relaxed">
                 أنشئ حساب مالك الفوج بكلمة مرور مشفّرة وآمنة لبدء إدارة الأعضاء والفرق والطلائع والحضور.
               </p>
@@ -310,7 +390,7 @@ export function LoginPage({
                 </p>
               </div>
             </>
-          )}
+          ))}
         </div>
 
         <p className="text-xs text-[#707974]">

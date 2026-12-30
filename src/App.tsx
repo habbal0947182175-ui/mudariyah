@@ -56,6 +56,9 @@ import { ImageLightbox } from './components/ImageLightbox.tsx';
 import { EntityImage } from './components/EntityImage.tsx';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { PushPermissionPrompt } from './components/PushPermissionPrompt.tsx';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth, signOutFirebase } from './lib/firebase.ts';
+import { isCloudSessionActive } from './lib/firestoreStore.ts';
 import {
   ensurePushSubscribedSilently,
   getNotificationPermission,
@@ -144,9 +147,9 @@ export default function App() {
     }
   }, [snapshot]);
 
-  // Keep push subscription synced silently whenever permission is already granted
+  // Keep push subscription synced silently when signed into local server session
   useEffect(() => {
-    if (snapshot && sync.isOnline) {
+    if (snapshot && sync.isOnline && !isCloudSessionActive()) {
       void ensurePushSubscribedSilently();
     }
   }, [snapshot?.user.id, sync.isOnline]);
@@ -160,10 +163,15 @@ export default function App() {
     await sync.refreshPendingCount();
   }, [sync]);
 
-  // Boot sequence: load IndexedDB immediately so offline starts never show a blank page
+  // Boot sequence: restore persistent Firebase Auth session or local cookie/IndexedDB cache
   useEffect(() => {
     let active = true;
-    (async () => {
+    let bootResolved = false;
+
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (bootResolved) return;
+      bootResolved = true;
+
       const [cached, synced] = await Promise.all([
         loadCachedSnapshot(),
         getLastSyncedAt(),
@@ -178,6 +186,23 @@ export default function App() {
         }
         if (active) setBooting(false);
         return;
+      }
+
+      if (fbUser && fbUser.emailVerified) {
+        try {
+          const fresh = await api.bootstrap();
+          await saveCachedSnapshot(fresh);
+          if (active) {
+            setOwnerClaimed(true);
+            setSnapshot(fresh);
+            setGroupLogoUrl(fresh.groupLogoUrl || null);
+            setLastSyncedAt(fresh.syncedAt);
+          }
+          if (active) setBooting(false);
+          return;
+        } catch (err) {
+          console.error('Cloud bootstrap error:', err);
+        }
       }
 
       try {
@@ -200,7 +225,6 @@ export default function App() {
             if (err instanceof ApiError && err.status === 401) {
               setMemoryToken(null);
               if (active && cached) {
-                // Keep cached snapshot available only for explicit offline reopen
                 setSnapshot(null);
               }
             } else if (active && cached) {
@@ -210,7 +234,6 @@ export default function App() {
           }
         }
       } catch {
-        // Server unreachable even if browser thinks online -> fall back cleanly to IndexedDB
         if (active && cached) {
           setSnapshot(cached);
           setIsEnteredOffline(true);
@@ -218,10 +241,11 @@ export default function App() {
       } finally {
         if (active) setBooting(false);
       }
-    })();
+    });
 
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 
@@ -252,8 +276,14 @@ export default function App() {
     }
     try {
       if (navigator.onLine) {
-        await unsubscribeFromWebPush().catch(() => {});
-        await api.logout();
+        if (!isCloudSessionActive()) {
+          await unsubscribeFromWebPush().catch(() => {});
+          await api.logout();
+        } else {
+          await signOutFirebase().catch(() => {});
+        }
+      } else if (auth.currentUser) {
+        await signOutFirebase().catch(() => {});
       }
     } catch {
       // ignore logout network error
