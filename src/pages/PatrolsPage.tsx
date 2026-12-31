@@ -48,7 +48,7 @@ export function PatrolsPage({
       setName('');
       setMotto('');
       await onRefresh();
-      onToast('تم إنشاء الطليعة بنجاح.');
+      onToast('تم الحفظ بنجاح – تم إنشاء الطليعة.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إنشاء الطليعة.', 'error');
     } finally {

@@ -216,7 +216,7 @@ export function ProfilePage({
       setNewPassword('');
       setConfirmPassword('');
       await onRefresh();
-      onToast('تم تغيير كلمة المرور بنجاح.');
+      onToast('تم الحفظ بنجاح – تم تغيير كلمة المرور.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر تغيير كلمة المرور.', 'error');
     } finally {

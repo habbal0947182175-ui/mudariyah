@@ -130,7 +130,7 @@ export function MembersPage({
       setGuardianName('');
       setGuardianPhone('');
       await onRefresh();
-      onToast('تم إضافة العضو الجديد بنجاح.');
+      onToast('تم الحفظ بنجاح – تم إضافة العضو الجديد.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إضافة العضو.', 'error');
     } finally {

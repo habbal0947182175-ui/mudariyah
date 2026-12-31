@@ -443,6 +443,7 @@ export async function seedInitialGroupData(
     password: string;
     phone?: string;
     memberTempPassword: string;
+    mustChangeMemberPassword?: boolean;
   }
 ): Promise<StoredMember> {
   const db = getDb();
@@ -450,6 +451,7 @@ export async function seedInitialGroupData(
   const ownerHash = await hashPassword(owner.password);
   const tempMemberHash = await hashPassword(owner.memberTempPassword);
   const ownerNumNormalized = owner.membershipNumber.trim().toLowerCase();
+  const requirePwdChange = owner.mustChangeMemberPassword ?? false;
 
   const troops = buildCanonicalTroops(now);
   for (const t of troops) {
@@ -496,7 +498,7 @@ export async function seedInitialGroupData(
       musicLevel: seed.musicLevel,
       memberships: buildSeedMemberships(seed),
       photoUrl: null,
-      mustChangePassword: !isOwnerMatch,
+      mustChangePassword: isOwnerMatch ? false : requirePwdChange,
       active: true,
       status: 'ACTIVE',
       dismissedReason: '',
@@ -557,7 +559,6 @@ export async function seedInitialGroupData(
   db.members = members;
   db.troops = troops;
   db.patrols = patrols;
-  // Zero sample meetings, activities, announcements, attendance, or transfers
   db.meetings = [];
   db.activities = [];
   db.announcements = [];
@@ -579,4 +580,64 @@ export async function seedInitialGroupData(
 
   await saveDb();
   return ownerMember;
+}
+
+export async function ensureDefaultSeeded(): Promise<void> {
+  const db = getDb();
+  const ownerPass = (process.env.DEFAULT_OWNER_PASSWORD || '12345678').trim();
+  const memberPass = (process.env.DEFAULT_MEMBER_PASSWORD || '12345678').trim();
+
+  if (!db.ownerClaimed || db.members.length === 0) {
+    await seedInitialGroupData({
+      membershipNumber: 'm-0000',
+      fullName: 'مالك الفوج الأول – المضرية',
+      password: ownerPass,
+      phone: '',
+      memberTempPassword: memberPass,
+      mustChangeMemberPassword: false,
+    });
+    return;
+  }
+
+  // Always guarantee the permanent m-0000 Owner account exists (without resetting existing password)
+  const existingOwner = db.members.find((m) => m.membershipNumber.toLowerCase() === 'm-0000');
+  if (!existingOwner) {
+    const now = nowIso();
+    const ownerMember: StoredMember = {
+      id: 'mem-owner',
+      membershipNumber: 'm-0000',
+      fullName: 'مالك الفوج الأول – المضرية',
+      passwordHash: await hashPassword(ownerPass),
+      role: 'OWNER',
+      troopId: null,
+      patrolId: null,
+      stage: 'QADA',
+      phone: '',
+      birthDate: '',
+      joinDate: now.slice(0, 10),
+      guardianName: '',
+      guardianPhone: '',
+      notes: 'مالك الفوج الأول – المضرية بكامل الصلاحيات على الفرق الـ 9 والفريق الموسيقي المستقل.',
+      scoutRank: 'قائد فوج',
+      jobTitle: 'مالك الفوج',
+      inMusicTeam: false,
+      musicRole: null,
+      musicInstrument: '',
+      musicLevel: '',
+      photoUrl: null,
+      mustChangePassword: false,
+      active: true,
+      status: 'ACTIVE',
+      dismissedReason: '',
+      dismissedAt: null,
+      dismissedBy: null,
+      failedAttempts: 0,
+      lockedUntil: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.members.unshift(ownerMember);
+    db.ownerClaimed = true;
+    await saveDb();
+  }
 }

@@ -51,7 +51,7 @@ export function TransfersPage({
       setShowCreate(false);
       setReason('');
       await onRefresh();
-      onToast('تم توثيق انتقال العضو وتحديث مرحلته وفرقته بنجاح.');
+      onToast('تم الحفظ بنجاح – تم توثيق انتقال العضو وتحديث مرحلته وفرقته.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر تنفيذ الانتقال.', 'error');
     } finally {

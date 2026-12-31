@@ -72,7 +72,7 @@ export function TroopsPage({
       setMeetingDay('');
       setDescription('');
       await onRefresh();
-      onToast('تم إنشاء الفرقة بنجاح.');
+      onToast('تم الحفظ بنجاح – تم إنشاء الفرقة.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إنشاء الفرقة.', 'error');
     } finally {

@@ -83,7 +83,7 @@ export function ActivitiesPage({
       setActDesc('');
       setActTargetMemberIds([]);
       await onRefresh();
-      onToast('تم إضافة النشاط بنجاح وإرسال الإشعارات.');
+      onToast('تم الحفظ بنجاح – تم إضافة النشاط وإرسال الإشعارات.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إضافة النشاط.', 'error');
     } finally {
@@ -111,7 +111,7 @@ export function ActivitiesPage({
       setAnnTitle('');
       setAnnBody('');
       await onRefresh();
-      onToast('تم نشر الإعلان بنجاح.');
+      onToast('تم الحفظ بنجاح – تم نشر الإعلان.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر نشر الإعلان.', 'error');
     } finally {

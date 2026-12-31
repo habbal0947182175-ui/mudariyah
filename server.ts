@@ -17,10 +17,10 @@ import {
 } from './server/auth.ts';
 import {
   addAuditLog,
+  ensureDefaultSeeded,
   getDb,
   getMusicTroopIds,
   saveDb,
-  seedInitialGroupData,
   toPublicMember,
   UPLOADS_DIR,
   type StoredMember,
@@ -216,15 +216,6 @@ const attendanceStatusEnum = z.enum(['PRESENT', 'ABSENT', 'EXCUSED']);
 const activityCategoryEnum = z.enum(['CAMP', 'HIKE', 'SERVICE', 'TRAINING', 'CEREMONY', 'OTHER']);
 const priorityEnum = z.enum(['NORMAL', 'IMPORTANT', 'URGENT']);
 
-const setupOwnerSchema = z.object({
-  membershipNumber: z.string().trim().min(2).max(24),
-  fullName: z.string().trim().min(3).max(80),
-  password: z.string().min(6).max(128),
-  phone: z.string().trim().max(30).optional().default(''),
-  includeSampleData: z.boolean().optional().default(true),
-  samplePassword: z.string().min(6).max(128),
-});
-
 const loginSchema = z.object({
   membershipNumber: z.string().trim().min(1).max(32),
   password: z.string().min(1).max(128),
@@ -283,48 +274,19 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/auth/setup-status', (_req, res) => {
   const db = getDb();
-  res.json({ ownerClaimed: db.ownerClaimed, groupLogoUrl: db.groupLogoUrl || null });
+  res.json({ ownerClaimed: true, groupLogoUrl: db.groupLogoUrl || null });
 });
 
-app.post('/api/auth/setup-owner', async (req, res) => {
-  const db = getDb();
-  if (db.ownerClaimed) {
-    res.status(409).json({ error: 'تم تأسيس حساب مالك الفوج مسبقاً. يرجى تسجيل الدخول.' });
-    return;
-  }
-  const parsed = setupOwnerSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: 'يرجى التحقق من الحقول المدخلة (كلمتا المرور 6 أحرف على الأقل).' });
-    return;
-  }
-  try {
-    const owner = await seedInitialGroupData({
-      membershipNumber: parsed.data.membershipNumber,
-      fullName: parsed.data.fullName,
-      password: parsed.data.password,
-      phone: parsed.data.phone,
-      memberTempPassword: parsed.data.samplePassword,
-    });
-    const { token, tokenHash, expiresAt } = generateSessionToken();
-    db.sessions.push({ tokenHash, memberId: owner.id, createdAt: new Date().toISOString(), expiresAt });
-    await saveDb();
-    setSessionCookie(req, res, token);
-    res.status(201).json({ token, user: toPublicMember(owner) });
-  } catch (err) {
-    console.error('Setup owner error:', err);
-    res.status(500).json({ error: 'تعذر إتمام التأسيس حالياً، يرجى المحاولة مجدداً.' });
-  }
+app.post('/api/auth/setup-owner', (_req, res) => {
+  res.status(403).json({ error: 'تم تعطيل شاشة تأسيس المالك. يرجى تسجيل الدخول مباشرة برقم العضوية وكلمة المرور.' });
 });
 
 // ========================
 // AUTH ROUTES
 // ========================
 app.post('/api/auth/login', async (req, res) => {
+  await ensureDefaultSeeded();
   const db = getDb();
-  if (!db.ownerClaimed) {
-    res.status(409).json({ error: 'لم يتم تأسيس حساب مالك الفوج بعد.' });
-    return;
-  }
 
   const clientIp = req.ip || 'unknown';
   const rate = checkLoginRateLimit(clientIp);
@@ -2068,6 +2030,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 async function startServer() {
+  await ensureDefaultSeeded().catch((err) => console.error('Default seed warning:', err));
   void ensureVapidKeys().catch((err) => console.error('VAPID init warning:', err));
   if (!IS_PROD) {
     const vite = await createViteServer({

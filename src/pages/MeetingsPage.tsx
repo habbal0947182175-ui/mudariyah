@@ -69,7 +69,7 @@ export function MeetingsPage({
       setAgenda('');
       setTargetMemberIds([]);
       await onRefresh();
-      onToast('تم جدولة الاجتماع بنجاح وإرسال الإشعارات.');
+      onToast('تم الحفظ بنجاح – تم جدولة الاجتماع وإرسال الإشعارات.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إنشاء الاجتماع.', 'error');
     } finally {

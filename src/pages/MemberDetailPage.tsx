@@ -127,7 +127,7 @@ export function MemberDetailPage({
         notes: notes.trim(),
       });
       await onRefresh();
-      onToast('تم حفظ تعديلات بيانات العضو بنجاح.');
+      onToast('تم الحفظ بنجاح – تم تحديث بيانات العضو.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر حفظ التعديلات.', 'error');
     } finally {

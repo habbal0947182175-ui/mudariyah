@@ -61,7 +61,7 @@ export function PatrolRolesPage({
         treasurerId: draft.treasurerId || null,
       });
       await onRefresh();
-      onToast(`تم تحديث تعيينات ${p.name} بنجاح.`);
+      onToast(`تم الحفظ بنجاح – تم تحديث تعيينات ${p.name}.`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر حفظ التعيينات.', 'error');
     } finally {

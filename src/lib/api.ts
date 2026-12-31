@@ -97,18 +97,6 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
 export const api = {
   getSetupStatus: () =>
     apiRequest<{ ownerClaimed: boolean; groupLogoUrl?: string | null }>('/api/auth/setup-status'),
-  setupOwner: (payload: {
-    membershipNumber: string;
-    fullName: string;
-    password: string;
-    phone?: string;
-    includeSampleData: boolean;
-    samplePassword?: string;
-  }) =>
-    apiRequest<{ token: string; user: PublicMember }>('/api/auth/setup-owner', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
   login: (membershipNumber: string, password: string) =>
     apiRequest<{ token: string; user: PublicMember }>('/api/auth/login', {
       method: 'POST',

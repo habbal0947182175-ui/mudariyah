@@ -93,7 +93,6 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
 
 export default function App() {
   const [booting, setBooting] = useState(true);
-  const [ownerClaimed, setOwnerClaimed] = useState(true);
   const [groupLogoUrl, setGroupLogoUrl] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<BootstrapPayload | null>(null);
   const [hasCachedOfflineData, setHasCachedOfflineData] = useState(false);
@@ -193,7 +192,6 @@ export default function App() {
           const fresh = await api.bootstrap();
           await saveCachedSnapshot(fresh);
           if (active) {
-            setOwnerClaimed(true);
             setSnapshot(fresh);
             setGroupLogoUrl(fresh.groupLogoUrl || null);
             setLastSyncedAt(fresh.syncedAt);
@@ -207,30 +205,27 @@ export default function App() {
 
       try {
         const status = await api.getSetupStatus();
-        if (active) {
-          setOwnerClaimed(status.ownerClaimed);
-          if (status.groupLogoUrl !== undefined) setGroupLogoUrl(status.groupLogoUrl || null);
+        if (active && status.groupLogoUrl !== undefined) {
+          setGroupLogoUrl(status.groupLogoUrl || null);
         }
 
-        if (status.ownerClaimed) {
-          try {
-            const fresh = await api.bootstrap();
-            await saveCachedSnapshot(fresh);
-            if (active) {
-              setSnapshot(fresh);
-              setGroupLogoUrl(fresh.groupLogoUrl || null);
-              setLastSyncedAt(fresh.syncedAt);
+        try {
+          const fresh = await api.bootstrap();
+          await saveCachedSnapshot(fresh);
+          if (active) {
+            setSnapshot(fresh);
+            setGroupLogoUrl(fresh.groupLogoUrl || null);
+            setLastSyncedAt(fresh.syncedAt);
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            setMemoryToken(null);
+            if (active && cached) {
+              setSnapshot(null);
             }
-          } catch (err) {
-            if (err instanceof ApiError && err.status === 401) {
-              setMemoryToken(null);
-              if (active && cached) {
-                setSnapshot(null);
-              }
-            } else if (active && cached) {
-              setSnapshot(cached);
-              setIsEnteredOffline(true);
-            }
+          } else if (active && cached) {
+            setSnapshot(cached);
+            setIsEnteredOffline(true);
           }
         }
       } catch {
@@ -250,7 +245,6 @@ export default function App() {
   }, []);
 
   const handleAuthenticated = useCallback(async (_user: PublicMember) => {
-    setOwnerClaimed(true);
     setIsEnteredOffline(false);
     const fresh = await api.bootstrap();
     await saveCachedSnapshot(fresh);
@@ -345,7 +339,6 @@ export default function App() {
   if (!snapshot) {
     return (
       <LoginPage
-        ownerClaimed={ownerClaimed}
         isOnline={sync.isOnline}
         hasCachedOfflineData={hasCachedOfflineData}
         groupLogoUrl={groupLogoUrl}

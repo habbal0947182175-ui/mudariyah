@@ -222,10 +222,10 @@ export function ManageTroopsPatrolsPage({
       };
       if (editingTroop) {
         await api.updateTroop(editingTroop.id, payload);
-        onToast('تم تحديث بيانات الفرقة بنجاح.');
+        onToast('تم الحفظ بنجاح – تم تحديث بيانات الفرقة.');
       } else {
         await api.createTroop({ ...payload, category: tCategory });
-        onToast('تم إنشاء الفرقة الجديدة بنجاح.');
+        onToast('تم الحفظ بنجاح – تم إنشاء الفرقة الجديدة.');
       }
       setTroopFormOpen(false);
       await onRefresh();
@@ -304,14 +304,14 @@ export function ManageTroopsPatrolsPage({
           secretaryId: pSecretaryId || null,
           treasurerId: pTreasurerId || null,
         });
-        onToast('تم تحديث بيانات الطليعة وقيادتها.');
+        onToast('تم الحفظ بنجاح – تم تحديث بيانات الطليعة وقيادتها.');
       } else {
         await api.createPatrol({
           troopId: pTroopId,
           name: pName.trim(),
           motto: pMotto.trim(),
         });
-        onToast('تم إنشاء الطليعة الجديدة بنجاح.');
+        onToast('تم الحفظ بنجاح – تم إنشاء الطليعة الجديدة.');
       }
       setPatrolFormOpen(false);
       await onRefresh();
@@ -357,7 +357,7 @@ export function ManageTroopsPatrolsPage({
         role: addRole,
       });
       await onRefresh();
-      onToast(`تم ضم العضو إلى ${selectedTroop.name}.`);
+      onToast(`تم الحفظ بنجاح – تم ضم العضو إلى ${selectedTroop.name}.`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إضافة العضو.', 'error');
     } finally {
@@ -377,7 +377,7 @@ export function ManageTroopsPatrolsPage({
         role,
       });
       await onRefresh();
-      onToast('تم تحديث الطليعة/الدور مباشرة.');
+      onToast('تم الحفظ بنجاح – تم تحديث الطليعة/الدور مباشرة.');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر التحديث.', 'error');
     } finally {
@@ -426,7 +426,7 @@ export function ManageTroopsPatrolsPage({
       });
       setMovingMemberId(null);
       await onRefresh();
-      onToast(`تم نقل العضو إلى ${dest?.name || 'الفرقة الجديدة'}.`);
+      onToast(`تم الحفظ بنجاح – تم نقل العضو إلى ${dest?.name || 'الفرقة الجديدة'}.`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر نقل العضو.', 'error');
     } finally {
