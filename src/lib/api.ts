@@ -59,6 +59,29 @@ export class ApiError extends Error {
   }
 }
 
+export function formatErrorMessage(err: unknown, fallback = 'تعذر إتمام الطلب، يرجى المحاولة لاحقاً.'): string {
+  if (!err) return fallback;
+  const raw = err instanceof Error ? err.message : String(err);
+  if (!raw) return fallback;
+  // Unpack structured FirestoreErrorInfo JSON emitted by handleFirestoreError
+  if (raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as {
+        error?: string;
+        operationType?: string;
+        path?: string | null;
+      };
+      if (parsed.error) {
+        const ctx = [parsed.operationType, parsed.path].filter(Boolean).join(' · ');
+        return ctx ? `خطأ في قاعدة البيانات (${ctx}): ${parsed.error}` : `خطأ في قاعدة البيانات: ${parsed.error}`;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return raw;
+}
+
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'X-Requested-With': 'modariya-web',
@@ -71,11 +94,17 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
     headers.Authorization = `Bearer ${inMemoryToken}`;
   }
 
-  const res = await fetch(path, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...options,
+      headers,
+      credentials: 'include',
+    });
+  } catch (netErr) {
+    const detail = netErr instanceof Error ? netErr.message : String(netErr);
+    throw new ApiError(`تعذر الاتصال بالخادم: ${detail}`, 0);
+  }
 
   let data: unknown = null;
   const ct = res.headers.get('content-type') || '';
@@ -87,7 +116,7 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
     const msg =
       data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
         ? (data as { error: string }).error
-        : 'تعذر إتمام الطلب، يرجى المحاولة لاحقاً.';
+        : `تعذر إتمام الطلب (رمز HTTP ${res.status}).`;
     throw new ApiError(msg, res.status);
   }
 

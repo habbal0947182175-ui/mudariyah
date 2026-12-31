@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   BarChart3,
   Calendar,
+  CheckCircle2,
   CheckSquare,
   Compass,
   Flag,
@@ -18,7 +20,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { api, ApiError, setMemoryToken } from './lib/api.ts';
+import { api, ApiError, formatErrorMessage, setMemoryToken } from './lib/api.ts';
 import {
   clearCachedSnapshotOnLogout,
   enqueueAttendanceMutation,
@@ -57,7 +59,7 @@ import { EntityImage } from './components/EntityImage.tsx';
 import { BrandLogo } from './components/BrandLogo.tsx';
 import { PushPermissionPrompt } from './components/PushPermissionPrompt.tsx';
 import { onAuthStateChanged } from 'firebase/auth';
-import { auth, signOutFirebase } from './lib/firebase.ts';
+import { auth, signInAnonymouslySilently, signOutFirebase } from './lib/firebase.ts';
 import { isCloudSessionActive } from './lib/firestoreStore.ts';
 import {
   ensurePushSubscribedSilently,
@@ -110,10 +112,12 @@ export default function App() {
 
   const showToast = useCallback((message: string, kind: 'success' | 'error' = 'success') => {
     const id = Date.now();
-    setToast({ id, message, kind });
+    const displayMessage = kind === 'error' ? formatErrorMessage(message) : message;
+    setToast({ id, message: displayMessage, kind });
+    const durationMs = kind === 'error' ? 12000 : 4000;
     setTimeout(() => {
       setToast((prev) => (prev && prev.id === id ? null : prev));
-    }, 3800);
+    }, durationMs);
   }, []);
 
   const handleAfterSync = useCallback((fresh: BootstrapPayload | null) => {
@@ -212,6 +216,7 @@ export default function App() {
         try {
           const fresh = await api.bootstrap();
           await saveCachedSnapshot(fresh);
+          void signInAnonymouslySilently();
           if (active) {
             setSnapshot(fresh);
             setGroupLogoUrl(fresh.groupLogoUrl || null);
@@ -773,17 +778,33 @@ export default function App() {
         />
       )}
 
-      {/* Toast Notification */}
+      {/* Toast / Error Alert Banner */}
       {toast && (
         <div
-          role="status"
-          className={`fixed bottom-20 lg:bottom-6 left-4 right-4 sm:left-6 sm:right-auto sm:max-w-sm z-[60] px-4 py-3 rounded-xl text-xs font-semibold shadow-lg border no-print ${
+          role={toast.kind === 'error' ? 'alert' : 'status'}
+          aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+          className={`fixed top-4 left-4 right-4 sm:left-6 sm:right-auto sm:max-w-md z-[80] px-4 py-3.5 rounded-xl text-xs font-semibold shadow-2xl border flex items-start gap-2.5 no-print ${
             toast.kind === 'error'
-              ? 'bg-[#991B1B] text-white border-[#7F1D1D]'
-              : 'bg-[#143D2B] text-white border-[#0F2F21]'
+              ? 'bg-[#991B1B] text-white border-[#FCA5A5]/50'
+              : 'bg-[#143D2B] text-white border-[#D4A44B]/40'
           }`}
         >
-          {toast.message}
+          {toast.kind === 'error' ? (
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#FEE2E2]" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#D4A44B]" />
+          )}
+          <span className="flex-1 leading-relaxed break-words select-text">
+            {toast.message}
+          </span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="إغلاق التنبيه"
+            className="shrink-0 p-0.5 rounded hover:bg-white/15 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
     </div>

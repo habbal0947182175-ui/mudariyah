@@ -6,6 +6,14 @@ import type {
   RecordedVia,
   SyncAttendanceItem,
 } from '../shared/types.ts';
+import {
+  clearLocalMirror,
+  getLocalMirrorMeta,
+  loadLocalMirror,
+  loadPendingAttendanceMirror,
+  saveLocalMirror,
+  savePendingAttendanceMirror,
+} from './localMirror.ts';
 
 interface ModariyaDBSchema extends DBSchema {
   snapshot: {
@@ -50,40 +58,61 @@ function getIDB(): Promise<IDBPDatabase<ModariyaDBSchema>> {
 }
 
 export async function saveCachedSnapshot(data: BootstrapPayload): Promise<void> {
-  const db = await getIDB();
-  // Merge any still-pending local attendance records on top so local offline work is never overwritten
-  const pending = await db.getAll('pendingQueue');
-  const merged = applyPendingToSnapshot(data, pending);
-  await db.put('snapshot', merged, 'current');
-  await db.put('meta', { key: 'lastSyncedAt', value: data.syncedAt });
+  let merged = data;
+  try {
+    const db = await getIDB();
+    // Merge any still-pending local attendance records on top so local offline work is never overwritten
+    const pending = await db.getAll('pendingQueue');
+    merged = applyPendingToSnapshot(data, pending);
+    await db.put('snapshot', merged, 'current');
+    await db.put('meta', { key: 'lastSyncedAt', value: data.syncedAt });
+  } catch (err) {
+    console.warn('IndexedDB save failed, falling back to localStorage mirror:', err);
+    const pendingMirror = loadPendingAttendanceMirror();
+    merged = applyPendingToSnapshot(data, pendingMirror);
+  }
+  saveLocalMirror(merged);
 }
 
 export async function loadCachedSnapshot(): Promise<BootstrapPayload | null> {
   try {
     const db = await getIDB();
     const snap = await db.get('snapshot', 'current');
-    if (!snap) return null;
-    const pending = await db.getAll('pendingQueue');
-    return applyPendingToSnapshot(snap, pending);
-  } catch {
-    return null;
+    if (snap) {
+      const pending = await db.getAll('pendingQueue');
+      const merged = applyPendingToSnapshot(snap, pending);
+      return merged;
+    }
+  } catch (err) {
+    console.warn('IndexedDB load failed, falling back to localStorage mirror:', err);
   }
+  const mirror = loadLocalMirror();
+  if (!mirror) return null;
+  const pendingMirror = loadPendingAttendanceMirror();
+  return applyPendingToSnapshot(mirror, pendingMirror);
 }
 
 export async function clearCachedSnapshotOnLogout(): Promise<void> {
-  const db = await getIDB();
-  await db.delete('snapshot', 'current');
-  await db.clear('pendingQueue');
-  await db.delete('meta', 'lastSyncedAt');
+  try {
+    const db = await getIDB();
+    await db.delete('snapshot', 'current');
+    await db.clear('pendingQueue');
+    await db.delete('meta', 'lastSyncedAt');
+  } catch {
+    // ignore IDB errors during logout
+  }
+  clearLocalMirror();
 }
 
 export async function getPendingAttendanceQueue(): Promise<SyncAttendanceItem[]> {
   try {
     const db = await getIDB();
-    return await db.getAll('pendingQueue');
+    const rows = await db.getAll('pendingQueue');
+    if (rows.length > 0) return rows;
   } catch {
-    return [];
+    // fallback to localStorage mirror
   }
+  return loadPendingAttendanceMirror();
 }
 
 export async function enqueueAttendanceMutation(params: {
@@ -110,14 +139,30 @@ export async function enqueueAttendanceMutation(params: {
     clientUpdatedAt,
   };
 
-  await db.put('pendingQueue', item);
-
-  // Immediately update local snapshot in IndexedDB so refresh/close offline preserves exact state!
-  const snap = await db.get('snapshot', 'current');
   let updatedSnapshot: BootstrapPayload | null = null;
-  if (snap) {
-    updatedSnapshot = upsertAttendanceIntoSnapshot(snap, item, params.actorId);
-    await db.put('snapshot', updatedSnapshot, 'current');
+  try {
+    const db = await getIDB();
+    await db.put('pendingQueue', item);
+    const allPending = await db.getAll('pendingQueue');
+    savePendingAttendanceMirror(allPending);
+
+    // Immediately update local snapshot in IndexedDB so refresh/close offline preserves exact state!
+    const snap = await db.get('snapshot', 'current');
+    if (snap) {
+      updatedSnapshot = upsertAttendanceIntoSnapshot(snap, item, params.actorId);
+      await db.put('snapshot', updatedSnapshot, 'current');
+      saveLocalMirror(updatedSnapshot);
+    }
+  } catch (err) {
+    console.warn('IndexedDB queue failed, saving to localStorage mirror:', err);
+    const existing = loadPendingAttendanceMirror().filter((x) => x.clientId !== clientId);
+    existing.push(item);
+    savePendingAttendanceMirror(existing);
+    const mirror = loadLocalMirror();
+    if (mirror) {
+      updatedSnapshot = upsertAttendanceIntoSnapshot(mirror, item, params.actorId);
+      saveLocalMirror(updatedSnapshot);
+    }
   }
 
   return { item, updatedSnapshot };
@@ -125,32 +170,51 @@ export async function enqueueAttendanceMutation(params: {
 
 export async function removeQueueItems(clientIds: string[]): Promise<void> {
   if (clientIds.length === 0) return;
-  const db = await getIDB();
-  const tx = db.transaction('pendingQueue', 'readwrite');
-  for (const id of clientIds) {
-    await tx.store.delete(id);
+  try {
+    const db = await getIDB();
+    const tx = db.transaction('pendingQueue', 'readwrite');
+    for (const id of clientIds) {
+      await tx.store.delete(id);
+    }
+    await tx.done;
+    const remaining = await db.getAll('pendingQueue');
+    savePendingAttendanceMirror(remaining);
+  } catch {
+    const remaining = loadPendingAttendanceMirror().filter((x) => !clientIds.includes(x.clientId));
+    savePendingAttendanceMirror(remaining);
   }
-  await tx.done;
 }
 
 export async function getLastSyncedAt(): Promise<string | null> {
   try {
     const db = await getIDB();
     const rec = await db.get('meta', 'lastSyncedAt');
-    return rec ? rec.value : null;
+    if (rec) return rec.value;
   } catch {
-    return null;
+    // fallback to mirror meta
   }
+  return getLocalMirrorMeta()?.syncedAt || null;
 }
 
 export async function patchCachedSnapshot(
   updater: (current: BootstrapPayload) => BootstrapPayload
 ): Promise<BootstrapPayload | null> {
-  const db = await getIDB();
-  const current = await db.get('snapshot', 'current');
-  if (!current) return null;
-  const next = updater(current);
-  await db.put('snapshot', next, 'current');
+  try {
+    const db = await getIDB();
+    const current = await db.get('snapshot', 'current');
+    if (current) {
+      const next = updater(current);
+      await db.put('snapshot', next, 'current');
+      saveLocalMirror(next);
+      return next;
+    }
+  } catch {
+    // fallback to mirror
+  }
+  const mirror = loadLocalMirror();
+  if (!mirror) return null;
+  const next = updater(mirror);
+  saveLocalMirror(next);
   return next;
 }
 

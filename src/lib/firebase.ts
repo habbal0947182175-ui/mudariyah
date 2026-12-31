@@ -4,6 +4,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   setPersistence,
+  signInAnonymously,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
@@ -24,6 +25,29 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export async function signInWithGoogle() {
   return signInWithPopup(auth, googleProvider);
+}
+
+/**
+ * Attempts silent Firebase Anonymous Auth in the background after a successful
+ * membership login (e.g., m-0000). Never overrides a verified Google session,
+ * and never throws if Anonymous Sign-In is disabled in the Firebase Console.
+ */
+export async function signInAnonymouslySilently(): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (auth.currentUser) {
+      return { ok: true };
+    }
+    await signInAnonymously(auth);
+    return { ok: true };
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code: unknown }).code)
+        : '';
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn('Silent Firebase anonymous auth skipped:', code || msg);
+    return { ok: false, error: code || msg };
+  }
 }
 
 export async function signOutFirebase() {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Eye, EyeOff, Loader2, Lock, ShieldCheck, WifiOff } from 'lucide-react';
-import { api, setMemoryToken } from '../lib/api.ts';
-import { signInWithGoogle } from '../lib/firebase.ts';
+import { api, formatErrorMessage, setMemoryToken } from '../lib/api.ts';
+import { signInAnonymouslySilently, signInWithGoogle } from '../lib/firebase.ts';
 import { cloudBootstrap } from '../lib/firestoreStore.ts';
 import type { PublicMember } from '../shared/types.ts';
 import { PWAInstallButton } from '../components/PWAInstallModal.tsx';
@@ -55,9 +55,11 @@ export function LoginPage({
       } catch {
         // ignore storage quota errors
       }
+      // Best-effort silent Firebase Anonymous Auth (never blocks membership login or overrides Google session)
+      void signInAnonymouslySilently();
       await onAuthenticated(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول.');
+      setError(formatErrorMessage(err, 'تعذر تسجيل الدخول.'));
     } finally {
       setSubmitting(false);
     }
@@ -75,11 +77,11 @@ export function LoginPage({
       const fresh = await cloudBootstrap();
       await onAuthenticated(fresh.user);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
+      const msg = formatErrorMessage(err, 'تعذر تسجيل الدخول بحساب Google.');
       if (msg.includes('popup-closed-by-user')) {
         setError('تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.');
       } else {
-        setError(msg || 'تعذر تسجيل الدخول بحساب Google.');
+        setError(msg);
       }
     } finally {
       setGoogleBusy(false);
